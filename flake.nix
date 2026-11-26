@@ -30,6 +30,8 @@
         };
         cargoLock.lockFile = ./Cargo.lock;
         cargoBuildFlags = [ "-p" "breach" ];
+        # The check phase runs the whole test suite, not just the app crate.
+        cargoTestFlags = [ "--workspace" ];
         nativeBuildInputs = with pkgs; [ pkg-config makeWrapper ];
         # nixpkgs makes aws-lc-sys (rustls) and zstd-sys link system libraries.
         buildInputs = with pkgs; [ udev aws-lc zstd ];
@@ -45,12 +47,34 @@
           platforms = [ system ];
         };
       };
+      # `nix flake check`: what CI runs. The package build includes the tests.
+      checks = {
+        build = breach;
+        clippy = breach.overrideAttrs (old: {
+          pname = "breach-clippy";
+          nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.clippy ];
+          buildPhase = ''
+            runHook preBuild
+            cargo clippy --workspace --all-targets --offline -- -D warnings
+            runHook postBuild
+          '';
+          doCheck = false;
+          installPhase = "touch $out";
+        });
+        fmt = pkgs.runCommand "breach-fmt" { nativeBuildInputs = [ pkgs.rustfmt ]; } ''
+          cd ${breach.src}
+          find crates -name '*.rs' -print0 | xargs -0 rustfmt --check --edition 2024
+          touch $out
+        '';
+      };
     in
     {
       packages.${system}.default = breach;
+      checks.${system} = checks;
       apps.${system}.default = {
         type = "app";
         program = "${breach}/bin/breach";
+        meta.description = breach.meta.description;
       };
 
       devShells.${system}.default = pkgs.mkShell {

@@ -56,6 +56,14 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+Or all of them at once, the same way CI does (`.github/workflows/nix.yml`):
+
+```sh
+nix flake check -L
+```
+
+That builds the package with the whole test suite, runs clippy with `-D warnings`, and checks formatting.
+
 Tests never touch the network. Some tests need real game files or a GPU and are `#[ignore]`d; run them with `cargo test -- --ignored`.
 
 ## Environment variables
