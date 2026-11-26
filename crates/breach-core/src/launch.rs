@@ -1,4 +1,4 @@
-//! Settings → `kyty_emulator` CLI flags, spawn, capture output. Owner: sub-agent A.
+//! Settings → `kyty_emulator` CLI flags, spawn, capture output.
 //!
 //! The whole settings → flag mapping is the [`FLAGS`] table below: adding or
 //! renaming a flag is a one-line change there.
@@ -95,7 +95,7 @@ fn log_target(direction: LogDirection, target: &Option<PathBuf>) -> Option<Strin
 
 use FlagKind::{Bool, InvertedBool, OptValue, Repeated, Value};
 
-/// Settings → CLI flag map (STACK.md "Settings → CLI flag map"), in output order.
+/// Settings → CLI flag map, in output order.
 /// `--game` is added by [`build_args`] itself; DLC and patch flags come later.
 pub static FLAGS: &[FlagSpec] = &[
     spec("--screen-width", Value(|s| s.screen_width.to_string())),

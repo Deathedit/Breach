@@ -1,4 +1,4 @@
-//! Minimal read-only ZArchive (`.zar`) reader. Owner: sub-agent B.
+//! Minimal read-only ZArchive (`.zar`) reader.
 //!
 //! Only `library` (and `trophies`) use this module.
 //!

@@ -1,4 +1,4 @@
-//! KytyPS5 runtime manager: download, verify, install, detect. Owner: sub-agent A.
+//! KytyPS5 runtime manager: download, verify, install, detect.
 //!
 //! Layout: `<root>/runtime/<tag>/…` per installed release, plus `<root>/runtime/current`
 //! naming the active tag. `root` is normally `paths::data_dir()`.

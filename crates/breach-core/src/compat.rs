@@ -1,5 +1,4 @@
 //! Compatibility database from `https://kytyps5.github.io/data/compatibility.json`.
-//! Owner: sub-agent B.
 //!
 //! Shape (Nov 2026): an object keyed by titleId:
 //! `{"PPSA01341":{"status":"InGame","reports":1,"comment":"…","platforms":{"windows":{…}}}}`.

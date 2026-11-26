@@ -1,4 +1,4 @@
-//! `sce_sys/param.json`. Owner: sub-agent B.
+//! `sce_sys/param.json`.
 //!
 //! Shape seen in real PS5 dumps (only the fields Breach reads):
 //!

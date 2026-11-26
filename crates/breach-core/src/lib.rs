@@ -1,11 +1,6 @@
 //! Breach core: everything Breach knows about KytyPS5, with no UI.
 //!
 //! The `breach` crate only sees the plain structs and functions exported here.
-//!
-//! Module owners (see KICKOFF.md):
-//! - `config`, `runtime`, `launch`: sub-agent A
-//! - `library`, `param`, `zarchive`, `compat`, `trophies`: sub-agent B
-//! - `paths` (this file): main agent
 
 pub mod compat;
 pub mod config;

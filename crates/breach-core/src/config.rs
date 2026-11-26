@@ -1,4 +1,4 @@
-//! Breach's own settings: TOML in the OS config dir. Owner: sub-agent A.
+//! Breach's own settings: TOML in the OS config dir.
 //!
 //! File layout (`~/.config/breach/config.toml`):
 //!

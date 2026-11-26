@@ -1,4 +1,4 @@
-//! Game folder scan. Owner: sub-agent B.
+//! Game folder scan.
 //!
 //! A game is either a directory containing `eboot.bin`, or a `.zar` archive
 //! whose root contains `eboot.bin`. Everything here is read-only: folders and
