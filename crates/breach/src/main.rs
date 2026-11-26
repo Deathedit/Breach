@@ -2,6 +2,7 @@
 
 mod app;
 mod art;
+mod cache;
 mod devshot;
 mod jobs;
 mod screens;

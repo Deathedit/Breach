@@ -32,6 +32,8 @@ pub enum Msg {
         fresh: bool,
     },
     UnsupportedFlags(Vec<String>),
+    /// Bytes used by the cache under the data dir.
+    CacheSize(u64),
     /// Vulkan GPUs, for the Settings GPU picker.
     Gpus(Result<Vec<breach_core::gpu::Gpu>, String>),
     /// Tag of the newest KytyPS5 release.

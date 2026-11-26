@@ -1778,6 +1778,15 @@ fn about(app: &mut BreachApp, ui: &mut Ui, content: Rect) {
     if let Some(d) = &app.data_dir {
         info.push(("Data folder".into(), d.display().to_string()));
     }
+    let cache_line = app.cache_size.map(|n| {
+        format!(
+            "{} of covers, backdrops and trophy icons",
+            crate::app::format_size(n)
+        )
+    });
+    if let Some(l) = &cache_line {
+        info.push(("Cache".into(), l.clone()));
+    }
     info.push(("Compatibility entries".into(), app.compat.len().to_string()));
     if !app.unsupported_flags.is_empty() {
         info.push((
@@ -1832,11 +1841,22 @@ fn about(app: &mut BreachApp, ui: &mut Ui, content: Rect) {
         "Check for updates"
     };
     let check = Pill::new(check_label, PillKind::Secondary).enabled(!app.checking_update && !busy);
+    let clear = Pill::new("Clear cache", PillKind::Ghost).enabled(!app.scanning);
     let cw = check.width(ui);
     if check.show_at(ui, pos2(x, by)).clicked() {
         app.check_update();
     }
-    x += cw + 16.0;
+    x += cw + 12.0;
+    let clear_w = clear.width(ui);
+    let clear_resp = clear.show_at(ui, pos2(x, by));
+    let clear_resp = match &cache_line {
+        Some(l) => clear_resp.on_hover_text(format!("Cache: {l}. Rebuilt on the next scan.")),
+        None => clear_resp,
+    };
+    if clear_resp.clicked() {
+        app.clear_cache();
+    }
+    x += clear_w + 16.0;
     if update.is_none()
         && let Some(latest) = &app.latest_tag
     {

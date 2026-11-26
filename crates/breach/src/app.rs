@@ -100,6 +100,8 @@ pub struct BreachApp {
 
     pub runtime: RuntimeState,
     pub unsupported_flags: Vec<String>,
+    /// Bytes in the cache, once measured.
+    pub cache_size: Option<u64>,
     /// Vulkan GPUs in `--gpu` order; `None` until listed, `Some(Err)` if Vulkan failed.
     pub gpus: Option<Result<Vec<breach_core::gpu::Gpu>, String>>,
     /// Newest release tag, once checked.
@@ -187,6 +189,7 @@ impl BreachApp {
             compat: CompatDb::default(),
             runtime: RuntimeState::Detecting,
             unsupported_flags: Vec::new(),
+            cache_size: None,
             gpus: None,
             latest_tag: None,
             checking_update: false,
@@ -243,26 +246,62 @@ impl BreachApp {
             return;
         }
         self.scanning = true;
+        let data_dir = self.data_dir.clone();
         self.jobs.spawn("scan", move |r| {
             let start = Instant::now();
             let games = library::scan(&folders);
             let elapsed = start.elapsed();
             tracing::info!("scanned {} games in {:?}", games.len(), elapsed);
-            // Art decoding follows the list so titles show up first.
-            let for_art = games.clone();
+            // Art and trophies follow the list so titles show up first: cached
+            // games right away, then the rest are extracted and cached.
+            let all = games.clone();
             r.send(Msg::Scanned { games, elapsed });
-            for g in &for_art {
-                r.send(Msg::Art(crate::art::decode(g)));
-            }
-            for g in &for_art {
-                match crate::trophy_data::TrophySet::load(g) {
-                    Ok(Some(set)) => r.send(Msg::Trophies {
-                        key: g.path.clone(),
-                        set,
-                    }),
-                    Ok(None) => {}
-                    Err(e) => tracing::warn!("{}: trophies: {e}", g.path.display()),
+            let cache = data_dir.as_deref().map(crate::cache::Cache::new);
+            let mut todo = Vec::new();
+            for g in &all {
+                match cache.as_ref().and_then(|c| c.load(g)) {
+                    Some(hit) => {
+                        r.send(Msg::Art(hit.art.to_decoded(g.path.clone())));
+                        if let Some(set) = hit.trophies {
+                            r.send(Msg::Trophies {
+                                key: g.path.clone(),
+                                set,
+                            });
+                        }
+                    }
+                    None => todo.push(g),
                 }
+            }
+            tracing::info!(
+                "{} games from cache, {} to extract",
+                all.len() - todo.len(),
+                todo.len()
+            );
+            for g in todo {
+                let art = crate::art::render(g);
+                r.send(Msg::Art(art.to_decoded(g.path.clone())));
+                let pack = match crate::trophy_data::TrophyPack::read(g) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        tracing::warn!("{}: trophies: {e}", g.path.display());
+                        None
+                    }
+                };
+                if let Some(p) = &pack {
+                    r.send(Msg::Trophies {
+                        key: g.path.clone(),
+                        set: p.set.clone(),
+                    });
+                }
+                if let Some(c) = &cache
+                    && let Err(e) = c.store(g, &art, pack.as_ref())
+                {
+                    tracing::warn!("caching {}: {e}", g.path.display());
+                }
+            }
+            if let Some(c) = &cache {
+                c.prune(&all);
+                r.send(Msg::CacheSize(c.size_bytes()));
             }
         });
     }
@@ -323,6 +362,21 @@ impl BreachApp {
         let latest = self.latest_tag.as_deref()?;
         let current = self.installed()?.tag.as_str();
         (latest != current).then_some(latest)
+    }
+
+    /// Delete the cache, then rescan to rebuild it.
+    pub fn clear_cache(&mut self) {
+        let Some(dir) = self.data_dir.clone() else {
+            return;
+        };
+        if let Err(e) = crate::cache::Cache::new(&dir).clear() {
+            self.toast(format!("Couldn't clear the cache: {e}"));
+            return;
+        }
+        self.cache_size = Some(0);
+        self.icons_requested.clear();
+        self.trophy_icons.clear();
+        self.rescan();
     }
 
     /// Switch to another installed runtime (rollback).
@@ -406,13 +460,32 @@ impl BreachApp {
             return;
         }
         let game = game.clone();
-        self.jobs.spawn(
-            "trophy-icons",
-            move |r| match crate::trophy_data::decode_icons(&game) {
-                Ok(icons) => r.send(Msg::TrophyIcons(icons)),
-                Err(e) => tracing::warn!("{}: trophy icons: {e}", game.path.display()),
-            },
-        );
+        let data_dir = self.data_dir.clone();
+        self.jobs.spawn("trophy-icons", move |r| {
+            // From the cache if the scan already stored this game, else from the package.
+            let cached = data_dir
+                .as_deref()
+                .map(crate::cache::Cache::new)
+                .and_then(|c| c.load_icons(&game));
+            let icons = match cached {
+                Some((set, icons)) => {
+                    crate::trophy_data::DecodedIcons::new(game.path.clone(), set.as_ref(), &icons)
+                }
+                None => match crate::trophy_data::TrophyPack::read(&game) {
+                    Ok(Some(p)) => crate::trophy_data::DecodedIcons::new(
+                        game.path.clone(),
+                        p.set_icon.as_ref(),
+                        &p.icons,
+                    ),
+                    Ok(None) => return,
+                    Err(e) => {
+                        tracing::warn!("{}: trophy icons: {e}", game.path.display());
+                        return;
+                    }
+                },
+            };
+            r.send(Msg::TrophyIcons(icons));
+        });
     }
 
     pub fn selected_game(&self) -> Option<&Game> {
@@ -549,6 +622,7 @@ impl BreachApp {
                     self.check_update();
                 }
             }
+            Msg::CacheSize(n) => self.cache_size = Some(n),
             Msg::Gpus(res) => {
                 match &res {
                     Ok(list) => tracing::info!(

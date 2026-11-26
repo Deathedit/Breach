@@ -1,6 +1,6 @@
-//! Trophy data for the UI: each game's trophy list (read once at scan time),
-//! icons (decoded when a game's list is first shown), and the emulator's earned
-//! state (re-read when its file changes).
+//! Trophy data for the UI: each game's trophy list and icons (read from the
+//! game's `trophyNN.ucp`, or the cache), and the emulator's earned state
+//! (re-read when its file changes).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -10,10 +10,11 @@ use breach_core::config::Config;
 use breach_core::library::Game;
 use breach_core::trophies::{self, Earned, Summary, Trophy, TrophyError, TrophyPackage};
 use egui::{ColorImage, TextureHandle};
+use image::RgbaImage;
 use image::imageops::FilterType;
 
 /// One game's trophy list, without the package bytes (10–30 MB each).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct TrophySet {
     /// Service label (`NN` of `trophyNN.ucp`); part of the unlock file name.
     pub label: u32,
@@ -21,19 +22,6 @@ pub struct TrophySet {
 }
 
 impl TrophySet {
-    /// Read and parse a game's trophy package. `Ok(None)` if it has none.
-    pub fn load(game: &Game) -> Result<Option<Self>, TrophyError> {
-        let Some((label, bytes)) = trophies::read_game_trophies(&game.path, game.is_archive)?
-        else {
-            return Ok(None);
-        };
-        let pkg = TrophyPackage::parse(bytes)?;
-        Ok(Some(Self {
-            label,
-            trophies: pkg.trophies,
-        }))
-    }
-
     pub fn summary(&self, earned: Option<&Earned>) -> Summary {
         Summary::from_trophies(&self.trophies, earned)
     }
@@ -55,39 +43,61 @@ pub struct TrophyIcons {
 
 const ICON_PX: u32 = 128;
 
-fn decode_icon(bytes: &[u8]) -> Option<ColorImage> {
+fn icon_image(bytes: &[u8]) -> Option<RgbaImage> {
     let img = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
         .ok()?
         .to_rgba8();
-    let img = if img.width() > ICON_PX || img.height() > ICON_PX {
+    Some(if img.width() > ICON_PX || img.height() > ICON_PX {
         image::imageops::resize(&img, ICON_PX, ICON_PX, FilterType::Lanczos3)
     } else {
         img
-    };
-    Some(ColorImage::from_rgba_unmultiplied(
-        [img.width() as usize, img.height() as usize],
-        img.as_raw(),
-    ))
+    })
 }
 
-/// Re-read a game's package and decode its set and trophy icons.
-pub fn decode_icons(game: &Game) -> Result<DecodedIcons, TrophyError> {
-    let mut out = DecodedIcons {
-        key: game.path.clone(),
-        set: None,
-        trophies: Vec::new(),
-    };
-    let Some(bytes) = trophies::read_game_package(&game.path, game.is_archive)? else {
-        return Ok(out);
-    };
-    let pkg = TrophyPackage::parse(bytes)?;
-    out.set = pkg.set_icon().and_then(decode_icon);
-    out.trophies = pkg
-        .trophies
-        .iter()
-        .filter_map(|t| Some((t.id, decode_icon(pkg.icon(t.id)?)?)))
-        .collect();
-    Ok(out)
+/// Everything Breach takes from a game's trophy package, read in one pass.
+pub struct TrophyPack {
+    pub set: TrophySet,
+    pub set_icon: Option<RgbaImage>,
+    pub icons: Vec<(u32, RgbaImage)>,
+}
+
+impl TrophyPack {
+    /// Read and parse a game's `trophyNN.ucp` and decode its icons. `Ok(None)` if
+    /// the game has no trophies. Read-only.
+    pub fn read(game: &Game) -> Result<Option<Self>, TrophyError> {
+        let Some((label, bytes)) = trophies::read_game_trophies(&game.path, game.is_archive)?
+        else {
+            return Ok(None);
+        };
+        let pkg = TrophyPackage::parse(bytes)?;
+        let set_icon = pkg.set_icon().and_then(icon_image);
+        let icons = pkg
+            .trophies
+            .iter()
+            .filter_map(|t| Some((t.id, icon_image(pkg.icon(t.id)?)?)))
+            .collect();
+        Ok(Some(Self {
+            set: TrophySet {
+                label,
+                trophies: pkg.trophies,
+            },
+            set_icon,
+            icons,
+        }))
+    }
+}
+
+impl DecodedIcons {
+    pub fn new(key: PathBuf, set: Option<&RgbaImage>, icons: &[(u32, RgbaImage)]) -> Self {
+        Self {
+            key,
+            set: set.map(crate::art::to_color_image),
+            trophies: icons
+                .iter()
+                .map(|(id, img)| (*id, crate::art::to_color_image(img)))
+                .collect(),
+        }
+    }
 }
 
 struct Entry {

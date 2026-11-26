@@ -65,7 +65,7 @@ pub enum TrophyError {
     Archive(#[from] ZArchiveError),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Grade {
     Platinum,
     Gold,
@@ -107,7 +107,7 @@ impl Grade {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Trophy {
     /// Numeric id (`"0000"` → 0). Icons are `trop{id:04}.png`.
     pub id: u32,
