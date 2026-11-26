@@ -39,6 +39,8 @@
           wrapProgram $out/bin/breach \
             --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibs}:${driverLibPath}
           install -Dm644 assets/breach.desktop $out/share/applications/breach.desktop
+          install -Dm644 assets/breach.svg $out/share/icons/hicolor/scalable/apps/breach.svg
+          install -Dm644 assets/breach.png $out/share/icons/hicolor/256x256/apps/breach.png
         '';
         meta = {
           description = "Desktop frontend for the KytyPS5 emulator";

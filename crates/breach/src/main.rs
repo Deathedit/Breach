@@ -18,12 +18,16 @@ fn main() -> eframe::Result {
         )
         .init();
 
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("Breach")
+        .with_app_id("breach")
+        .with_inner_size(theme::DEFAULT_WINDOW)
+        .with_min_inner_size(theme::MIN_WINDOW);
+    if let Some(icon) = window_icon() {
+        viewport = viewport.with_icon(icon);
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("Breach")
-            .with_app_id("breach")
-            .with_inner_size(theme::DEFAULT_WINDOW)
-            .with_min_inner_size(theme::MIN_WINDOW),
+        viewport,
         ..Default::default()
     };
     eframe::run_native(
@@ -31,4 +35,20 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| Ok(Box::new(app::BreachApp::new(cc)))),
     )
+}
+
+/// `assets/breach.png` (256 px, rendered from `assets/breach.svg`). On Wayland the
+/// compositor takes the icon from the installed desktop file instead.
+fn window_icon() -> Option<egui::IconData> {
+    let img = image::load_from_memory_with_format(
+        include_bytes!("../../../assets/breach.png"),
+        image::ImageFormat::Png,
+    )
+    .ok()?
+    .to_rgba8();
+    Some(egui::IconData {
+        width: img.width(),
+        height: img.height(),
+        rgba: img.into_raw(),
+    })
 }

@@ -47,4 +47,4 @@ Breach is built and tested on Linux. Windows and macOS are planned but untested.
 
 ## License
 
-GPL-2.0-or-later. Breach does not contain or link any KytyPS5 code.
+[GPL-2.0-or-later](LICENSE). Breach does not contain or link any KytyPS5 code.
