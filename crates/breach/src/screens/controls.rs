@@ -49,7 +49,13 @@ impl ControlsState {
     fn gilrs(&mut self) -> Option<&mut gilrs::Gilrs> {
         if !self.gilrs_tried {
             self.gilrs_tried = true;
-            match gilrs::Gilrs::new() {
+            // No force feedback: Breach never rumbles, and gilrs' rumble thread
+            // keeps writing to a controller that was switched off (logging
+            // ENODEV every tick) until its disconnect event is read.
+            match gilrs::GilrsBuilder::new()
+                .with_force_feedback(false)
+                .build()
+            {
                 Ok(g) => self.gilrs = Some(g),
                 Err(e) => tracing::warn!("gamepad support unavailable: {e}"),
             }
