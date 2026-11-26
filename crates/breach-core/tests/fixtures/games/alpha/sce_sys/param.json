@@ -1,0 +1,18 @@
+{
+  "titleId": "PPSA99991",
+  "contentVersion": "01.000.000",
+  "requiredSystemSoftwareVersion": "0x1202000000000000",
+  "localizedParameters": {
+    "defaultLanguage": "en-US",
+    "en-US": {
+      "titleName": "Alpha Test Game"
+    },
+    "fr-FR": {
+      "titleName": "Jeu Alpha"
+    }
+  },
+  "ageLevel": {
+    "default": 0
+  },
+  "attribute": 0
+}

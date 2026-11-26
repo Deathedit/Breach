@@ -1,0 +1,18 @@
+{
+  "titleId": "PPSA99992",
+  "contentVersion": "01.002.003",
+  "requiredSystemSoftwareVersion": "0x0950000000000000",
+  "localizedParameters": {
+    "defaultLanguage": "en-GB",
+    "en-GB": {
+      "titleName": "beta test game"
+    },
+    "en-US": {
+      "titleName": "Beta (US)"
+    }
+  },
+  "ageLevel": {
+    "default": 0
+  },
+  "attribute": 0
+}

@@ -1,0 +1,23 @@
+[package]
+name = "breach"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+breach-core = { version = "0.1.0", path = "../breach-core" }
+crossbeam-channel = "0.5.17"
+eframe = { version = "0.37.0", default-features = false, features = ["wgpu", "default_fonts", "accesskit", "wayland", "x11"] }
+egui = "0.37.0"
+egui_extras = { version = "0.37.0", default-features = false, features = ["svg", "image"] }
+gilrs = "0.11.2"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+open = "5.4.5"
+rfd = "0.18.0"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+
+[features]
+default = []
+# OpenGL renderer for old drivers or VMs: `cargo run --features glow`.
+glow = ["eframe/glow"]

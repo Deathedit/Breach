@@ -1,0 +1,83 @@
+{
+  "PPSA01341": {
+    "status": "InGame",
+    "reports": 1,
+    "comment": "1 report · status: in-game · tested on v20261026",
+    "platforms": {
+      "windows": {
+        "status": "InGame",
+        "reports": 1,
+        "comment": "1 report · status: in-game",
+        "version": "v20261026"
+      }
+    }
+  },
+  "PPSA01285": {
+    "status": "MainMenu",
+    "reports": 1,
+    "comment": "1 report · status: main-menu · tested on 0.3.0 b7012cf",
+    "platforms": {
+      "windows": {
+        "status": "MainMenu",
+        "reports": 1,
+        "comment": "1 report · status: main-menu",
+        "version": "0.3.0 b7012cf"
+      }
+    }
+  },
+  "PPSA01288": {
+    "status": "Logo",
+    "reports": 1,
+    "comment": "1 report · status: logo · tested on KytyPS5-2026-08-16-bc2f077",
+    "platforms": {
+      "windows": {
+        "status": "Logo",
+        "reports": 1,
+        "comment": "1 report · status: logo",
+        "version": "KytyPS5-2026-08-16-bc2f077"
+      }
+    }
+  },
+  "PPSA01649": {
+    "status": "DoesntBoot",
+    "reports": 1,
+    "comment": "1 report · status: doesnt-boot · tested on v0.2.2",
+    "platforms": {
+      "windows": {
+        "status": "DoesntBoot",
+        "reports": 1,
+        "comment": "1 report · status: doesnt-boot",
+        "version": "v0.2.2"
+      }
+    }
+  },
+  "PPSA01289": {
+    "status": "InGame",
+    "reports": 1,
+    "comment": "1 report · status: in-game · tested on KytyPS5-2026-11-01-d5b70d8",
+    "platforms": {
+      "linux": {
+        "status": "InGame",
+        "reports": 1,
+        "comment": "1 report · status: in-game",
+        "version": "KytyPS5-2026-11-01-d5b70d8"
+      }
+    }
+  },
+  "PPSA99998": {
+    "status": "Playable",
+    "reports": 3,
+    "comment": "bogus status from a future schema",
+    "platforms": {}
+  },
+  "PPSA99997": {
+    "status": "InGame",
+    "reports": "lots",
+    "comment": null,
+    "extraField": [
+      1,
+      2
+    ]
+  },
+  "PPSA99996": "not an object"
+}

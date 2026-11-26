@@ -1,0 +1,74 @@
+Release, clang-lld, ver = 0.3.0, git = 3057d08, date = Nov 25 2026
+kyty_emulator --game <dir|elf|zar> [options]
+
+Options:
+  --game <dir|elf|zar>                 Game directory, ELF, or ZArchive to load.
+  --game-patch <json>                  ETAHen cheat file.
+  --addcont-dir <dir>                  Add-ons (DLC) folder (default: none).
+  --addcont <label>[=<dir>]            Add-on (DLC) by entitlement label with its data in
+                                       <dir>, or license only without <dir>. Repeatable.
+  --screen-width <num>                 Window width. Default: 1280.
+  --screen-height <num>                Window height. Default: 720.
+  --user-name <name>                   Local user name (1-16 bytes). Default: Kyty.
+  --user-id <num>                      Local user ID. Default: 1000.
+  --mic <name>                        Capture from this microphone; omit for silence.
+  --audio-3d                          Enable 3D audio support for games.
+  --audio-output <value>              Report TV, AVReceiver (7.1), SoundBar (5.1),
+                                      or Headphones to games. Default: TV.
+  --controller-color <#RRGGBB>        Override the controller lightbar color.
+  --controller-volume <0-100>         DualSense speaker volume. Default: 50.
+  --controller-vibration <0-100>      DualSense vibration intensity. Default: 100.
+  --keyboard-player <0-4>             Keyboard player; 0 shares player 1 with the gamepad. Default: 0.
+  --present-mode <value>               Fifo, Mailbox, or Immediate. Default: Mailbox.
+  --gpu <index>                        Vulkan physical device index. Default: auto.
+  --fullscreen                         Run in borderless desktop fullscreen.
+  --hdr                                Enable HDR10 output when supported.
+  --hide-cursor                        Hide the cursor after 2 s idle. Default: off.
+  --stretch                            Stretch the image to the window. Default: off.
+  --no-splash                          Disable the startup splash screen.
+  --vr                                 Enable the virtual VR headset.
+  --trinity                            Enable experimental PS5 Pro mode for
+                                       supported titles. Default: off.
+  --pssr-upscaler <value>              With --trinity, upscale PSSR with Linear,
+                                       DLSS, or FSR. Default: Linear.
+  --dlss-folder <folder>               DLSS model folder.
+  --dlss-preset <A-O>                  DLSS preset. Default: the model's own.
+  --fsr-folder <folder>                FidelityFX DLL folder (Windows).
+  --amd-cpu                            Apply AMD CPU instruction patches.
+  --guest-tsc                          Run the guest TSC at the PS5's 1.6 GHz.
+  --vblank-frequency <num>             Virtual vblank frequency. Default: 60.
+  --console-language <0-29>            Console language. Default: 1 (English US).
+  --vulkan-validation                  Enable Vulkan validation.
+  --network-connected                  Use the host local network.
+  --emulate-psn                        Simulate PSN sign-in for compatibility.
+  --gpu-assisted-validation            Bounds-check shader accesses on the GPU.
+                                       Implies --vulkan-validation; very slow.
+  --shader-validation                  Enable shader validation.
+  --shader-cache                       Keep compiled shaders and pipelines between boots.
+  --tessellation                      Draw tessellation patches; skipped by default.
+  --occlusion-queries                  Count occlusion query samples on the GPU.
+  --relaxed-shader-float               Native GPU float ops in shaders; faster, can be inaccurate.
+  --native-rt                          Use native RT on the GPU.
+  --lod-stats                          Report bound textures in mip statistics.
+  --shader-log-direction <value>       Silent, Console, or File.
+  --shader-log-folder <path>           Shader log output folder.
+  --command-buffer-dump                Enable command buffer dumps.
+  --command-buffer-dump-folder <path>  Command buffer dump folder.
+  --graphics-debug-dump                Enable graphics debug dumps.
+  --printf-direction <value>           Silent, Console, or File.
+  --printf-output-file <path>          Guest printf output file.
+  --profile                            Enable the Tracy profiler.
+  --spirv-debug-printf                 Enable SPIR-V debug printf.
+  --readback-linear-images             Read back writable linear images on submit.
+  --readback-tiled-images              Read back small writable tiled images on submit.
+  --readback-storage-images            Read back storage images on GL2 writeback.
+  --sync-raw-image-buffers             Synchronize raw reads of GPU images.
+  --flush-draws <num>                  Submit GPU work every <num> draws; 0 is off.
+  --no-trophy-notifications            Disable trophy unlock toasts and their sound.
+  --trophy-duration <seconds>          Trophy toast duration, 5-10. Default: 6.
+  --perf-overlay                       Show the performance panel (F2 or Cmd+P).
+  --playgo-hack                        Report 1000 PlayGo chunks without chunk metadata.
+  --skip-notice-screen                 Skip startup logos and notices in supported games.
+  --launch-activity <id>               Launch into this activity (1-32 printable ASCII chars).
+  --keymap <Control=Input>             DualSense mapping; may be repeated.
+  --rd                                 Enable RenderDoc capture.
