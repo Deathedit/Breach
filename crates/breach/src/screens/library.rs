@@ -89,7 +89,7 @@ fn keyboard(app: &mut BreachApp, ui: &Ui, visible: &[Game]) {
         Some("DpadRight" | "RightShoulder") => right = true,
         Some("South" | "Start") => enter = true,
         Some("North") => app.screen = Screen::Trophies,
-        Some("West") => {
+        Some("West") if !app.is_running() => {
             if let Some(g) = app.selected_game().cloned() {
                 crate::screens::settings::open_for_game(app, &g);
                 app.screen = Screen::Settings;
@@ -481,7 +481,13 @@ fn hero_text(app: &mut BreachApp, ui: &mut Ui, left: Rect, game: &Game, pro: boo
     x = play_resp.rect.max.x + 12.0;
     let d = theme::PRIMARY_BUTTON_H;
     let btn = |x: f32| Rect::from_min_size(pos2(x, actions_y), vec2(d, d));
-    if widgets::icon_button(ui, btn(x), Icon::Sliders, "Game config", true).clicked() {
+    let running = app.is_running();
+    let config_label = if running {
+        crate::app::LOCKED_HINT
+    } else {
+        "Game config"
+    };
+    if widgets::icon_button(ui, btn(x), Icon::Sliders, config_label, !running).clicked() {
         crate::screens::settings::open_for_game(app, game);
         app.screen = Screen::Settings;
     }

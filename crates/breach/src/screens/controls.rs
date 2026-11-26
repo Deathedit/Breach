@@ -42,6 +42,11 @@ impl Default for ControlsState {
 }
 
 impl ControlsState {
+    /// Drop a "press a key" prompt, e.g. when the screen closes under it.
+    pub fn cancel_capture(&mut self) {
+        self.capture = None;
+    }
+
     pub fn show_pad_tab(&mut self) {
         self.tab = Domain::Pad;
     }

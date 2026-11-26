@@ -40,7 +40,16 @@ impl Screen {
             Screen::Settings => "Settings",
         }
     }
+
+    /// Screens closed while a game runs: their changes only apply to the next
+    /// start, so editing them mid-game would look like it did nothing.
+    pub fn locked_while_running(self) -> bool {
+        matches!(self, Screen::Controls | Screen::Settings)
+    }
 }
+
+/// Hover text on anything that leads to a locked screen.
+pub const LOCKED_HINT: &str = "Stop the game to change settings and controls";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LibraryView {
@@ -723,12 +732,20 @@ impl BreachApp {
 
         for screen in Screen::ALL {
             let on = self.screen == screen;
+            let locked = self.running.is_some() && screen.locked_while_running();
             let font = theme::inter(14.0, if on { Weight::SemiBold } else { Weight::Medium });
             let g = widgets::text(&p, screen.label(), font, theme::TEXT, 0.0, None, None);
             let r =
                 Rect::from_min_size(pos2(x, y + (h - 38.0) / 2.0), vec2(g.size().x + 32.0, 38.0));
-            let resp = ui.interact(r, widgets::id_at("nav", r), Sense::click());
-            let color = if on {
+            let sense = if locked {
+                Sense::hover()
+            } else {
+                Sense::click()
+            };
+            let resp = ui.interact(r, widgets::id_at("nav", r), sense);
+            let color = if locked {
+                theme::white_a(28)
+            } else if on {
                 theme::WHITE
             } else if resp.hovered() {
                 theme::TEXT
@@ -737,7 +754,7 @@ impl BreachApp {
             };
             if on {
                 p.rect_filled(r, theme::PILL, theme::white_a(9));
-            } else if resp.hovered() {
+            } else if resp.hovered() && !locked {
                 p.rect_filled(r, theme::PILL, theme::white_a(4));
             }
             let g = widgets::text(
@@ -752,9 +769,11 @@ impl BreachApp {
             p.galley(r.center() - g.size() / 2.0, g, color);
             let label = screen.label().to_owned();
             resp.widget_info(move || {
-                egui::WidgetInfo::selected(egui::accesskit::Role::Tab, true, on, label.clone())
+                egui::WidgetInfo::selected(egui::accesskit::Role::Tab, !locked, on, label.clone())
             });
-            if resp
+            if locked {
+                resp.on_hover_text(LOCKED_HINT);
+            } else if resp
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .clicked()
             {
@@ -784,7 +803,13 @@ impl BreachApp {
         );
         let w = 6.0 + 32.0 + 10.0 + g.size().x + 14.0;
         let r = Rect::from_min_size(pos2(right - w, y), vec2(w, theme::CONTROL_H));
-        let resp = ui.interact(r, widgets::id_at("profile", r), Sense::click());
+        let locked = self.running.is_some();
+        let sense = if locked {
+            Sense::hover()
+        } else {
+            Sense::click()
+        };
+        let resp = ui.interact(r, widgets::id_at("profile", r), sense);
         p.rect(
             r,
             theme::PILL,
@@ -813,9 +838,11 @@ impl BreachApp {
         );
         let label = format!("Profile: {name}");
         resp.widget_info(move || {
-            egui::WidgetInfo::labeled(egui::accesskit::Role::Button, true, label.clone())
+            egui::WidgetInfo::labeled(egui::accesskit::Role::Button, !locked, label.clone())
         });
-        if resp
+        if locked {
+            resp.on_hover_text(LOCKED_HINT);
+        } else if resp
             .on_hover_text("Profile settings")
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .clicked()
@@ -1003,6 +1030,10 @@ impl eframe::App for BreachApp {
         {
             // The log forwarder delivers `Exited`; keep polling until it arrives.
             ctx.request_repaint_after(Duration::from_millis(200));
+        }
+        if self.running.is_some() && self.screen.locked_while_running() {
+            self.controls.cancel_capture();
+            self.screen = Screen::Library;
         }
         let user_dir = self.user_dir();
         self.earned.refresh(
