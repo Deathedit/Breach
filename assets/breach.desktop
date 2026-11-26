@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Breach
+GenericName=PS5 emulator frontend
+Comment=Library, settings and launcher for the KytyPS5 emulator
+Exec=breach
+Terminal=false
+Categories=Game;Emulator;
+StartupWMClass=breach

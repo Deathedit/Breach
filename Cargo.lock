@@ -522,6 +522,7 @@ dependencies = [
  "image",
  "open",
  "rfd",
+ "toml",
  "tracing",
  "tracing-subscriber",
 ]

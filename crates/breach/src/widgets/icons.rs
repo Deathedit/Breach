@@ -20,6 +20,7 @@ pub enum Icon {
     Close,
     Terminal,
     Download,
+    ChevronDown,
 }
 
 struct Pen<'a> {
@@ -191,6 +192,9 @@ pub fn paint(painter: &Painter, icon: Icon, rect: Rect, size: f32, color: Color3
             pen.line(&[(12.0, 4.0), (12.0, 15.0)]);
             pen.line(&[(7.0, 10.0), (12.0, 15.0), (17.0, 10.0)]);
             pen.line(&[(5.0, 20.0), (19.0, 20.0)]);
+        }
+        Icon::ChevronDown => {
+            pen.line(&[(6.0, 9.0), (12.0, 15.0), (18.0, 9.0)]);
         }
     }
 }

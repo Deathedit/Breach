@@ -399,3 +399,19 @@ fn explicit_wrapper_setting_wins() {
     assert!(resolve_wrapper(Some(&[])).is_empty());
     assert!(resolve_wrapper(Some(&["  ".to_owned()])).is_empty());
 }
+
+#[cfg(unix)]
+#[test]
+fn spawn_in_uses_the_given_working_dir() {
+    let tmp = tempfile::tempdir().unwrap();
+    let work = tmp.path().join("emulator");
+    let sh = PathBuf::from("/bin/sh");
+    let args = strings(&["-c", "pwd"]);
+    let game = launch::spawn_in(&sh, Some(&work), &args, "X").unwrap();
+    let line = game
+        .output
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .unwrap();
+    let want = work.canonicalize().unwrap();
+    assert_eq!(line, LogLine::Stdout(want.display().to_string()));
+}

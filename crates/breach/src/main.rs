@@ -6,6 +6,7 @@ mod devshot;
 mod jobs;
 mod screens;
 mod theme;
+mod trophy_data;
 mod widgets;
 
 fn main() -> eframe::Result {

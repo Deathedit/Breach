@@ -1,6 +1,12 @@
-//! `trophyNN.ucp` parser (stretch goal for phases 1–3). Owner: sub-agent B.
+//! `trophyNN.ucp` parser, and the emulator's earned-trophy state.
 //!
-//! Parsing only; where the emulator stores earned state is still an open question.
+//! Earned state (KytyPS5 at b3d8c04, `src/common/trophies.cpp`): one compact JSON
+//! file per title, user and service label at
+//! `<emulator cwd>/_Trophies/<TITLE_ID>/trophies_<userId>_<label>.json`, where
+//! `<label>` is the `NN` of `trophyNN.ucp`. The emulator replaces it atomically
+//! (write `.tmp`, rename) on every unlock, so reading it while a game runs is safe.
+//! Fields: `unlockedTrophies: [int]`, `unlockedAt: {"<id>": tick}` (microseconds
+//! since 0001-01-01 UTC), `maxStats: {"<statId>": u64}`, `progressValues: {"<id>": u64}`.
 //!
 //! Container layout (big-endian), confirmed against real PS5 dumps where it
 //! lives at `sce_sys/trophy2/trophy00.ucp`:
@@ -22,7 +28,7 @@
 //! and `tropmeta_<lang>.json`
 //! (`metadata: {titleMetadata: {name}, trophyMetadata: [{id, name, detail}]}`).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
@@ -79,6 +85,17 @@ impl Grade {
         }
     }
 
+    /// Position in [`Summary`]'s per-grade arrays; `None` for [`Grade::Unknown`].
+    pub fn index(self) -> Option<usize> {
+        match self {
+            Grade::Platinum => Some(0),
+            Grade::Gold => Some(1),
+            Grade::Silver => Some(2),
+            Grade::Bronze => Some(3),
+            Grade::Unknown => None,
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Grade::Platinum => "Platinum",
@@ -100,6 +117,10 @@ pub struct Trophy {
     /// From `tropmeta_<lang>.json`; empty if that file has no entry for this id.
     pub name: String,
     pub description: String,
+    /// Progressive trophies: `unlockCondition.targetValue`.
+    pub target: Option<u64>,
+    /// Progressive trophies: the UDS stat (`unlockCondition.udsStatId`) that drives progress.
+    pub uds_stat_id: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -271,6 +292,12 @@ impl TrophyPackage {
                 has_reward: t.get("hasReward").and_then(Value::as_bool).unwrap_or(false),
                 name,
                 description,
+                target: progressive(t)
+                    .then(|| unsigned(t.get("unlockCondition")?.get("targetValue")?))
+                    .flatten(),
+                uds_stat_id: progressive(t)
+                    .then(|| unsigned(t.get("unlockCondition")?.get("udsStatId")?))
+                    .flatten(),
             });
         }
         Ok(pkg)
@@ -318,6 +345,22 @@ impl TrophyPackage {
     }
 }
 
+fn progressive(t: &Value) -> bool {
+    t.get("unlockCondition")
+        .and_then(|c| c.get("progressive"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
+
+/// A non-negative integer written as a JSON number or a decimal string.
+fn unsigned(v: &Value) -> Option<u64> {
+    match v {
+        Value::String(s) => s.trim().parse().ok(),
+        Value::Number(n) => n.as_u64(),
+        _ => None,
+    }
+}
+
 fn id_of(t: &Value) -> Option<u32> {
     match t.get("id")? {
         Value::String(s) => s.trim().parse().ok(),
@@ -344,6 +387,24 @@ pub fn read_game_package(
     game_path: &Path,
     is_archive: bool,
 ) -> Result<Option<Vec<u8>>, TrophyError> {
+    Ok(read_game_trophies(game_path, is_archive)?.map(|(_, bytes)| bytes))
+}
+
+/// The service label of a `trophyNN.ucp` name (`trophy00.ucp` → 0).
+pub fn service_label(ucp_name: &str) -> Option<u32> {
+    let lower = ucp_name.to_ascii_lowercase();
+    lower
+        .strip_prefix("trophy")?
+        .strip_suffix(".ucp")?
+        .parse()
+        .ok()
+}
+
+/// Like [`read_game_package`], also returning the package's service label.
+pub fn read_game_trophies(
+    game_path: &Path,
+    is_archive: bool,
+) -> Result<Option<(u32, Vec<u8>)>, TrophyError> {
     if is_archive {
         let mut zar = ZArchive::open(game_path)?;
         for dir in UCP_DIRS {
@@ -359,9 +420,11 @@ pub fn read_game_package(
                 .collect();
             ucps.sort();
             if let Some(name) = ucps.first() {
-                return Ok(Some(
+                let label = service_label(name).unwrap_or(0);
+                return Ok(Some((
+                    label,
                     zar.read_file_limited(&format!("{dir}/{name}"), MAX_UCP_BYTES)?,
-                ));
+                )));
             }
         }
         return Ok(None);
@@ -393,7 +456,11 @@ pub fn read_game_package(
             }
             let mut buf = Vec::with_capacity(len as usize);
             file.take(MAX_UCP_BYTES).read_to_end(&mut buf).map_err(io)?;
-            return Ok(Some(buf));
+            let label = path
+                .file_name()
+                .and_then(|n| service_label(&n.to_string_lossy()))
+                .unwrap_or(0);
+            return Ok(Some((label, buf)));
         }
     }
     Ok(None)
@@ -410,5 +477,169 @@ mod tests {
         assert!(!is_ucp_name("trophy.ucp"));
         assert!(!is_ucp_name("uds00.ucp"));
         assert!(!is_ucp_name("trophyAB.ucp"));
+    }
+}
+
+// Earned state ------------------------------------------------------------------
+
+/// Ticks (µs since 0001-01-01 UTC) at the Unix epoch.
+pub const UNIX_EPOCH_TICK: u64 = 62_135_596_800_000_000;
+/// The emulator refuses unlock files larger than this; so do we.
+pub const MAX_EARNED_BYTES: u64 = 1024 * 1024;
+
+/// What the emulator has recorded for one title, user and service label.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Earned {
+    pub unlocked: BTreeSet<u32>,
+    /// Trophy id → unlock time in ticks (see [`UNIX_EPOCH_TICK`]).
+    pub unlocked_at: BTreeMap<u32, u64>,
+    /// UDS stat id → highest value seen.
+    pub max_stats: BTreeMap<u64, u64>,
+    /// Trophy id → progress the game reported.
+    pub progress_values: BTreeMap<u32, u64>,
+}
+
+/// `<user_dir>/_Trophies/<TITLE_ID>/trophies_<userId>_<label>.json`. `None` if the
+/// title id has characters the emulator rejects (anything but `[A-Za-z0-9_-]`).
+pub fn earned_path(
+    user_dir: &Path,
+    title_id: &str,
+    user_id: u32,
+    label: u32,
+) -> Option<std::path::PathBuf> {
+    let ok = !title_id.is_empty()
+        && title_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    ok.then(|| {
+        user_dir
+            .join("_Trophies")
+            .join(title_id)
+            .join(format!("trophies_{user_id}_{label}.json"))
+    })
+}
+
+fn map_of<K: std::str::FromStr + Ord>(v: Option<&Value>) -> BTreeMap<K, u64> {
+    v.and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(k, v)| Some((k.trim().parse().ok()?, unsigned(v)?)))
+        .collect()
+}
+
+impl Earned {
+    /// Parse an unlock file. A file without `unlockedTrophies` counts as empty,
+    /// as it does for the emulator.
+    pub fn parse(bytes: &[u8]) -> Result<Self, TrophyError> {
+        let json: Value = serde_json::from_slice(bytes).map_err(|source| TrophyError::Json {
+            name: "trophy unlock file".into(),
+            source,
+        })?;
+        let Some(list) = json.get("unlockedTrophies").and_then(Value::as_array) else {
+            return Ok(Self::default());
+        };
+        let unlocked: BTreeSet<u32> = list
+            .iter()
+            .filter_map(|v| v.as_u64().and_then(|n| u32::try_from(n).ok()))
+            .collect();
+        let mut unlocked_at: BTreeMap<u32, u64> = map_of(json.get("unlockedAt"));
+        unlocked_at.retain(|id, _| unlocked.contains(id));
+        Ok(Self {
+            unlocked,
+            unlocked_at,
+            max_stats: map_of(json.get("maxStats")),
+            progress_values: map_of(json.get("progressValues")),
+        })
+    }
+
+    /// Read `path`; `Ok(None)` if it doesn't exist yet (nothing earned).
+    pub fn load(path: &Path) -> Result<Option<Self>, TrophyError> {
+        let io = |source| TrophyError::Io {
+            path: path.to_path_buf(),
+            source,
+        };
+        let file = match File::open(path) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(io(e)),
+        };
+        let mut buf = Vec::new();
+        file.take(MAX_EARNED_BYTES + 1)
+            .read_to_end(&mut buf)
+            .map_err(io)?;
+        if buf.len() as u64 > MAX_EARNED_BYTES {
+            return Err(TrophyError::Format(format!(
+                "{} is too large",
+                path.display()
+            )));
+        }
+        Self::parse(&buf).map(Some)
+    }
+
+    pub fn is_unlocked(&self, id: u32) -> bool {
+        self.unlocked.contains(&id)
+    }
+
+    /// Unlock time as Unix seconds.
+    pub fn unlocked_unix(&self, id: u32) -> Option<i64> {
+        let tick = *self.unlocked_at.get(&id)?;
+        i64::try_from(tick.checked_sub(UNIX_EPOCH_TICK)? / 1_000_000).ok()
+    }
+
+    /// Progress toward a progressive trophy, as the emulator computes it: the larger
+    /// of its stat and reported progress, capped at the target; full when unlocked.
+    pub fn progress(&self, trophy: &Trophy) -> Option<u64> {
+        let target = trophy.target?;
+        if self.is_unlocked(trophy.id) {
+            return Some(target);
+        }
+        let stat = trophy
+            .uds_stat_id
+            .and_then(|s| self.max_stats.get(&s).copied());
+        let reported = self.progress_values.get(&trophy.id).copied();
+        let p = match (stat, reported) {
+            (None, None) => return None,
+            (a, b) => a.unwrap_or(0).max(b.unwrap_or(0)),
+        };
+        Some(p.min(target))
+    }
+}
+
+/// Earned and total counts for a package, per grade and overall.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Summary {
+    pub earned: usize,
+    pub total: usize,
+    /// Indexed by [`Grade::index`]: platinum, gold, silver, bronze.
+    pub earned_by_grade: [usize; 4],
+    pub total_by_grade: [usize; 4],
+}
+
+impl Summary {
+    pub fn of(pkg: &TrophyPackage, earned: Option<&Earned>) -> Self {
+        Self::from_trophies(&pkg.trophies, earned)
+    }
+
+    pub fn from_trophies(trophies: &[Trophy], earned: Option<&Earned>) -> Self {
+        let mut s = Self::default();
+        for t in trophies {
+            let got = earned.is_some_and(|e| e.is_unlocked(t.id));
+            s.total += 1;
+            s.earned += usize::from(got);
+            if let Some(g) = t.grade.index() {
+                s.total_by_grade[g] += 1;
+                s.earned_by_grade[g] += usize::from(got);
+            }
+        }
+        s
+    }
+
+    /// Completion the way the emulator shows it: points (gold 6, silver 2,
+    /// bronze 1; platinum excluded), integer percent.
+    pub fn percent(&self) -> u32 {
+        let pts = |c: &[usize; 4]| c[1] * 6 + c[2] * 2 + c[3];
+        (pts(&self.earned_by_grade) * 100)
+            .checked_div(pts(&self.total_by_grade))
+            .map_or(0, |p| p as u32)
     }
 }

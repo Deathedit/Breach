@@ -1,5 +1,7 @@
 //! Dev-only screenshot mode: `BREACH_SCREENSHOT=out.png [BREACH_SCREEN=library|list|trophies|controls|settings]`
 //! waits for the library and art to load, saves a PNG of the window and quits.
+//! `BREACH_SETTINGS_PAGE=<n>` picks a Settings page; `BREACH_SETTINGS_GAME=<titleId>`
+//! opens that game's overrides once the library has loaded.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -13,6 +15,8 @@ pub struct DevShot {
     requested: bool,
     /// `BREACH_AUTOPLAY=1`: press Play on the selected game once the runtime is ready.
     pub autoplay: bool,
+    /// Title id whose Settings overrides to open once scanned.
+    pub settings_game: Option<String>,
 }
 
 fn wait() -> Duration {
@@ -32,6 +36,7 @@ impl DevShot {
             started: Instant::now(),
             requested: false,
             autoplay: std::env::var_os("BREACH_AUTOPLAY").is_some(),
+            settings_game: std::env::var("BREACH_SETTINGS_GAME").ok(),
         })
     }
 
@@ -41,8 +46,18 @@ impl DevShot {
             "shelf" | "library" => app.view = LibraryView::Shelf,
             "trophies" => app.screen = Screen::Trophies,
             "controls" => app.screen = Screen::Controls,
+            "controls-pad" => {
+                app.screen = Screen::Controls;
+                app.controls.show_pad_tab();
+            }
             "settings" => app.screen = Screen::Settings,
             other => tracing::warn!("unknown BREACH_SCREEN {other}"),
+        }
+        if let Some(page) = std::env::var("BREACH_SETTINGS_PAGE")
+            .ok()
+            .and_then(|s| s.parse().ok())
+        {
+            app.settings_page = page;
         }
     }
 

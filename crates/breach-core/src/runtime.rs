@@ -762,3 +762,36 @@ fn parse_version_line(line: &str) -> Option<RuntimeVersion> {
         raw: line.trim().to_owned(),
     })
 }
+
+/// Per-runtime data folders KytyPS5 creates in its working directory.
+pub const USER_DATA_DIRS: [&str; 5] = [
+    "_SaveData",
+    "_Trophies",
+    "_PipelineCache",
+    "_TempData",
+    "_DownloadData",
+];
+
+/// The emulator's working directory under `root` (the data dir): saves, trophies
+/// and caches live here so they survive runtime updates.
+pub fn user_dir(root: &Path) -> PathBuf {
+    root.join("emulator")
+}
+
+/// Move [`USER_DATA_DIRS`] that an older Breach left in `runtime_dir` into
+/// `user_dir`, unless `user_dir` already has one of that name. Returns the names
+/// moved. Only touches Breach's own data directory.
+pub fn migrate_user_data(runtime_dir: &Path, user_dir: &Path) -> std::io::Result<Vec<String>> {
+    let mut moved = Vec::new();
+    for name in USER_DATA_DIRS {
+        let from = runtime_dir.join(name);
+        let to = user_dir.join(name);
+        if !from.is_dir() || to.exists() {
+            continue;
+        }
+        std::fs::create_dir_all(user_dir)?;
+        std::fs::rename(&from, &to)?;
+        moved.push(name.to_owned());
+    }
+    Ok(moved)
+}

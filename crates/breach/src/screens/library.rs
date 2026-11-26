@@ -62,17 +62,41 @@ fn filtered(app: &BreachApp) -> Vec<Game> {
 }
 
 /// Left/right moves the selection, Enter plays (unless a text field has focus).
+/// A gamepad works too while Breach has focus and no game runs: D-pad or
+/// L1/R1 move, Cross plays, Triangle opens Trophies, Square the game's config.
 fn keyboard(app: &mut BreachApp, ui: &Ui, visible: &[Game]) {
+    // Always drain pad events so presses made in-game don't replay later.
+    let pad = app.controls.poll_pad();
+    let pad = pad.filter(|_| ui.input(|i| i.focused) && !app.is_running());
+    if pad.is_some() {
+        ui.ctx().request_repaint();
+    }
+    let poll_ms = if app.controls.has_pad() { 100 } else { 1000 };
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_millis(poll_ms));
     if ui.ctx().text_edit_focused() || visible.is_empty() {
         return;
     }
-    let (left, right, enter) = ui.input(|i| {
+    let (mut left, mut right, mut enter) = ui.input(|i| {
         (
             i.key_pressed(Key::ArrowLeft),
             i.key_pressed(Key::ArrowRight),
             i.key_pressed(Key::Enter),
         )
     });
+    match pad {
+        Some("DpadLeft" | "LeftShoulder") => left = true,
+        Some("DpadRight" | "RightShoulder") => right = true,
+        Some("South" | "Start") => enter = true,
+        Some("North") => app.screen = Screen::Trophies,
+        Some("West") => {
+            if let Some(g) = app.selected_game().cloned() {
+                crate::screens::settings::open_for_game(app, &g);
+                app.screen = Screen::Settings;
+            }
+        }
+        _ => {}
+    }
     let idx = app
         .selected
         .as_ref()
@@ -458,6 +482,7 @@ fn hero_text(app: &mut BreachApp, ui: &mut Ui, left: Rect, game: &Game, pro: boo
     let d = theme::PRIMARY_BUTTON_H;
     let btn = |x: f32| Rect::from_min_size(pos2(x, actions_y), vec2(d, d));
     if widgets::icon_button(ui, btn(x), Icon::Sliders, "Game config", true).clicked() {
+        crate::screens::settings::open_for_game(app, game);
         app.screen = Screen::Settings;
     }
     x += d + 12.0;
@@ -488,11 +513,13 @@ fn hero_text(app: &mut BreachApp, ui: &mut Ui, left: Rect, game: &Game, pro: boo
                 ..Default::default()
             },
         );
-        // Earned state isn't known yet (STACK.md open question), only the total.
-        let count = app
-            .trophy_totals
-            .get(&game.path)
-            .map_or_else(|| "—".to_owned(), |t| format!("— / {t}"));
+        let count = app.trophy_sets.get(&game.path).map_or_else(
+            || "—".to_owned(),
+            |set| {
+                let s = set.summary(app.earned.get(&game.path));
+                format!("{} / {}", s.earned, s.total)
+            },
+        );
         job.append(
             &count,
             0.0,

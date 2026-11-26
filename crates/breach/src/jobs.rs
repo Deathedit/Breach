@@ -18,11 +18,12 @@ pub enum Msg {
         elapsed: Duration,
     },
     Art(DecodedArt),
-    /// Trophy count from the game's `trophyNN.ucp`.
+    /// The trophy list from the game's `trophyNN.ucp`.
     Trophies {
         key: PathBuf,
-        total: usize,
+        set: crate::trophy_data::TrophySet,
     },
+    TrophyIcons(crate::trophy_data::DecodedIcons),
     RuntimeDetected(Result<Option<Installed>, String>),
     InstallProgress(Progress),
     InstallFinished(Result<Installed, String>),
@@ -31,7 +32,14 @@ pub enum Msg {
         fresh: bool,
     },
     UnsupportedFlags(Vec<String>),
+    /// Tag of the newest KytyPS5 release.
+    LatestRelease(Result<String, String>),
     FolderPicked(Option<PathBuf>),
+    /// A settings path picked in a file dialog, for `[global]` key `key`.
+    PathPicked {
+        key: &'static str,
+        path: Option<PathBuf>,
+    },
     Log(LogLine),
     Error(String),
 }

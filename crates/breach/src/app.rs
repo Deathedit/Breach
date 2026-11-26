@@ -81,16 +81,29 @@ pub struct BreachApp {
     pub view: LibraryView,
     pub search: String,
     pub settings_page: usize,
+    /// The Settings screen's working copy.
+    pub editor: crate::screens::settings::Editor,
 
     pub games: Vec<Game>,
     pub scanning: bool,
     pub selected: Option<PathBuf>,
     pub art: HashMap<PathBuf, GameArt>,
-    pub trophy_totals: HashMap<PathBuf, usize>,
+    pub trophy_sets: HashMap<PathBuf, crate::trophy_data::TrophySet>,
+    pub earned: crate::trophy_data::EarnedCache,
+    pub trophy_icons: HashMap<PathBuf, crate::trophy_data::TrophyIcons>,
+    icons_requested: std::collections::HashSet<PathBuf>,
+    /// The game shown on the Trophies screen.
+    pub trophy_game: Option<PathBuf>,
+    pub trophy_filter: crate::screens::trophies::Filter,
+    pub controls: crate::screens::controls::ControlsState,
     pub compat: CompatDb,
 
     pub runtime: RuntimeState,
     pub unsupported_flags: Vec<String>,
+    /// Newest release tag, once checked.
+    pub latest_tag: Option<String>,
+    pub checking_update: bool,
+    update_checked: bool,
 
     pub running: Option<RunningGame>,
     pub log: VecDeque<LogLine>,
@@ -144,6 +157,7 @@ impl BreachApp {
             LibraryView::Shelf
         };
 
+        let editor = crate::screens::settings::Editor::new(&config);
         let mut app = Self {
             jobs,
             rx,
@@ -156,14 +170,24 @@ impl BreachApp {
             view,
             search: String::new(),
             settings_page: crate::screens::settings::GAME_FOLDERS_PAGE,
+            editor,
             games: Vec::new(),
             scanning: false,
             selected: None,
             art: HashMap::new(),
-            trophy_totals: HashMap::new(),
+            trophy_sets: HashMap::new(),
+            earned: Default::default(),
+            trophy_icons: HashMap::new(),
+            icons_requested: Default::default(),
+            trophy_game: None,
+            trophy_filter: Default::default(),
+            controls: Default::default(),
             compat: CompatDb::default(),
             runtime: RuntimeState::Detecting,
             unsupported_flags: Vec::new(),
+            latest_tag: None,
+            checking_update: false,
+            update_checked: false,
             running: None,
             log: VecDeque::new(),
             show_log: false,
@@ -223,15 +247,10 @@ impl BreachApp {
                 r.send(Msg::Art(crate::art::decode(g)));
             }
             for g in &for_art {
-                let pkg =
-                    breach_core::trophies::read_game_package(&g.path, g.is_archive).and_then(|b| {
-                        b.map(breach_core::trophies::TrophyPackage::parse)
-                            .transpose()
-                    });
-                match pkg {
-                    Ok(Some(pkg)) => r.send(Msg::Trophies {
+                match crate::trophy_data::TrophySet::load(g) {
+                    Ok(Some(set)) => r.send(Msg::Trophies {
                         key: g.path.clone(),
-                        total: pkg.trophies.len(),
+                        set,
                     }),
                     Ok(None) => {}
                     Err(e) => tracing::warn!("{}: trophies: {e}", g.path.display()),
@@ -274,6 +293,39 @@ impl BreachApp {
             });
             r.send(Msg::InstallFinished(res.map_err(|e| e.to_string())));
         });
+    }
+
+    /// Ask GitHub for the newest KytyPS5 release (Settings › About, or on startup).
+    pub fn check_update(&mut self) {
+        if self.checking_update {
+            return;
+        }
+        self.checking_update = true;
+        self.update_checked = true;
+        self.jobs.spawn("runtime-update-check", |r| {
+            let res = runtime::latest_release()
+                .map(|rel| rel.tag)
+                .map_err(|e| e.to_string());
+            r.send(Msg::LatestRelease(res));
+        });
+    }
+
+    /// The newest release, if it isn't the runtime in use.
+    pub fn update_available(&self) -> Option<&str> {
+        let latest = self.latest_tag.as_deref()?;
+        let current = self.installed()?.tag.as_str();
+        (latest != current).then_some(latest)
+    }
+
+    /// Switch to another installed runtime (rollback).
+    pub fn use_runtime(&mut self, tag: &str) {
+        let Some(root) = self.data_dir.clone() else {
+            return;
+        };
+        match runtime::set_current(&root, tag) {
+            Ok(()) => self.detect_runtime(),
+            Err(e) => self.toast(format!("Couldn't switch runtime: {e}")),
+        }
     }
 
     fn load_compat(&mut self) {
@@ -335,6 +387,26 @@ impl BreachApp {
         }
     }
 
+    /// The emulator's working directory: saves, trophies and caches.
+    pub fn user_dir(&self) -> Option<PathBuf> {
+        self.data_dir.as_deref().map(runtime::user_dir)
+    }
+
+    /// Decode a game's trophy icons in the background, once.
+    pub fn request_trophy_icons(&mut self, game: &Game) {
+        if !self.icons_requested.insert(game.path.clone()) {
+            return;
+        }
+        let game = game.clone();
+        self.jobs.spawn(
+            "trophy-icons",
+            move |r| match crate::trophy_data::decode_icons(&game) {
+                Ok(icons) => r.send(Msg::TrophyIcons(icons)),
+                Err(e) => tracing::warn!("{}: trophy icons: {e}", game.path.display()),
+            },
+        );
+    }
+
     pub fn selected_game(&self) -> Option<&Game> {
         let sel = self.selected.as_ref()?;
         self.games.iter().find(|g| &g.path == sel)
@@ -361,6 +433,11 @@ impl BreachApp {
             }
         };
         let settings = self.config.effective(&game.title_id);
+        // The emulator aborts on a bad --keymap entry; catch that here instead.
+        if let Some(e) = breach_core::keymap::validate(&settings.keymap).first() {
+            self.toast(format!("Fix this binding in Controls first: {e}"));
+            return;
+        }
         let args = launch::build_args(&settings, game);
         tracing::info!("launching {} {}", exe.display(), args.join(" "));
         self.log.clear();
@@ -369,7 +446,17 @@ impl BreachApp {
             exe.display(),
             args.join(" ")
         )));
-        match launch::spawn(&exe, &args, &game.title_id) {
+        let user_dir = self.user_dir();
+        if let Some(dir) = &user_dir {
+            match runtime::migrate_user_data(&inst.dir, dir) {
+                Ok(moved) if !moved.is_empty() => {
+                    tracing::info!("moved {} into {}", moved.join(", "), dir.display());
+                }
+                Ok(_) => {}
+                Err(e) => tracing::warn!("moving emulator data to {}: {e}", dir.display()),
+            }
+        }
+        match launch::spawn_in(&exe, user_dir.as_deref(), &args, &game.title_id) {
             Ok(running) => {
                 // Forward output into the job channel so new lines trigger a repaint.
                 let output = running.output.clone();
@@ -425,8 +512,21 @@ impl BreachApp {
                     entry.backdrop = Some(ctx.load_texture(format!("backdrop:{name}"), img, opts));
                 }
             }
-            Msg::Trophies { key, total } => {
-                self.trophy_totals.insert(key, total);
+            Msg::Trophies { key, set } => {
+                self.trophy_sets.insert(key, set);
+                self.earned.invalidate();
+            }
+            Msg::TrophyIcons(icons) => {
+                let name = icons.key.to_string_lossy().into_owned();
+                let opts = egui::TextureOptions::LINEAR;
+                let entry = self.trophy_icons.entry(icons.key).or_default();
+                if let Some(img) = icons.set {
+                    entry.set = Some(ctx.load_texture(format!("trophy-set:{name}"), img, opts));
+                }
+                for (id, img) in icons.trophies {
+                    let tex = ctx.load_texture(format!("trophy:{name}:{id}"), img, opts);
+                    entry.by_id.insert(id, tex);
+                }
             }
             Msg::RuntimeDetected(res) => {
                 self.runtime = match res {
@@ -434,6 +534,24 @@ impl BreachApp {
                     Ok(None) => RuntimeState::Missing,
                     Err(e) => RuntimeState::Failed(e),
                 };
+                if matches!(self.runtime, RuntimeState::Installed(_))
+                    && self.config.launcher.check_updates_on_startup
+                    && !self.update_checked
+                {
+                    self.check_update();
+                }
+            }
+            Msg::LatestRelease(res) => {
+                self.checking_update = false;
+                match res {
+                    Ok(tag) => {
+                        self.latest_tag = Some(tag);
+                        if let Some(t) = self.update_available().map(str::to_owned) {
+                            self.toast(format!("KytyPS5 {t} is available in Settings › About"));
+                        }
+                    }
+                    Err(e) => self.toast(format!("Couldn't check for updates: {e}")),
+                }
             }
             Msg::InstallProgress(p) => self.runtime = RuntimeState::Installing(Some(p)),
             Msg::InstallFinished(res) => match res {
@@ -458,6 +576,7 @@ impl BreachApp {
                 }
                 self.unsupported_flags = flags;
             }
+            Msg::PathPicked { key, path } => self.editor.set_path(key, path),
             Msg::FolderPicked(p) => {
                 self.picking_folder = false;
                 if let Some(p) = p {
@@ -607,7 +726,7 @@ impl BreachApp {
             .clicked()
         {
             self.screen = Screen::Settings;
-            self.settings_page = 0;
+            crate::screens::settings::open_global(self, 0);
         }
         r
     }
@@ -789,6 +908,26 @@ impl eframe::App for BreachApp {
         {
             // The log forwarder delivers `Exited`; keep polling until it arrives.
             ctx.request_repaint_after(Duration::from_millis(200));
+        }
+        let user_dir = self.user_dir();
+        self.earned.refresh(
+            &self.games,
+            &self.trophy_sets,
+            &self.config,
+            user_dir.as_deref(),
+        );
+        if self.screen == Screen::Trophies || self.running.is_some() {
+            ctx.request_repaint_after(crate::trophy_data::EarnedCache::INTERVAL);
+        }
+        if let Some(id) = self.devshot.as_ref().and_then(|s| s.settings_game.clone())
+            && let Some(game) = self.games.iter().find(|g| g.title_id == id).cloned()
+        {
+            let page = self.settings_page;
+            crate::screens::settings::open_for_game(self, &game);
+            self.settings_page = page;
+            if let Some(s) = self.devshot.as_mut() {
+                s.settings_game = None;
+            }
         }
         if let Some(shot) = self.devshot.as_mut() {
             shot.tick(ctx);

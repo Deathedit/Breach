@@ -419,7 +419,27 @@ fn pump(pipe: impl Read, tx: &Sender<LogLine>, wrap: fn(String) -> LogLine) {
 /// zombies, even if the `RunningGame` is dropped) and sends [`LogLine::Exited`]
 /// after both pipes are drained.
 pub fn spawn(emulator: &Path, args: &[String], title_id: &str) -> Result<RunningGame, LaunchError> {
+    spawn_in(emulator, None, args, title_id)
+}
+
+/// [`spawn`] with the working directory set to `work_dir` instead of the
+/// emulator's directory. KytyPS5 keeps `_SaveData`, `_Trophies`, `_PipelineCache`,
+/// `_TempData` and `_DownloadData` relative to its working directory (assets are
+/// found next to the binary), so a stable `work_dir` keeps them across runtimes.
+pub fn spawn_in(
+    emulator: &Path,
+    work_dir: Option<&Path>,
+    args: &[String],
+    title_id: &str,
+) -> Result<RunningGame, LaunchError> {
     let mut cmd = emulator_command(emulator);
+    if let Some(dir) = work_dir {
+        std::fs::create_dir_all(dir).map_err(|source| LaunchError::Spawn {
+            path: dir.to_path_buf(),
+            source,
+        })?;
+        cmd.current_dir(dir);
+    }
     cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

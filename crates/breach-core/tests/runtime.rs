@@ -502,3 +502,28 @@ fn manual_real_install() {
     println!("emulator: {:?}", runtime::emulator_path(&installed));
     println!("again: {:?}", runtime::installed(&root));
 }
+
+#[test]
+fn migrates_user_data_out_of_a_runtime_dir() {
+    let tmp = tempfile::tempdir().unwrap();
+    let rt = tmp.path().join("runtime/tag");
+    let user = breach_core::runtime::user_dir(tmp.path());
+    std::fs::create_dir_all(rt.join("_SaveData/PPSA01341")).unwrap();
+    std::fs::create_dir_all(rt.join("_PipelineCache")).unwrap();
+    std::fs::create_dir_all(user.join("_PipelineCache")).unwrap();
+    std::fs::write(rt.join("_SaveData/PPSA01341/s.bin"), b"save").unwrap();
+
+    let moved = breach_core::runtime::migrate_user_data(&rt, &user).unwrap();
+    assert_eq!(moved, vec!["_SaveData".to_owned()]);
+    assert_eq!(
+        std::fs::read(user.join("_SaveData/PPSA01341/s.bin")).unwrap(),
+        b"save"
+    );
+    // An existing folder in the user dir wins; the runtime's copy stays put.
+    assert!(rt.join("_PipelineCache").is_dir());
+    assert!(
+        breach_core::runtime::migrate_user_data(&rt, &user)
+            .unwrap()
+            .is_empty()
+    );
+}
