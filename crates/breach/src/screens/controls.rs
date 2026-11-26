@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use breach_core::keymap::{self, Domain, Group};
 use egui::{
-    Align2, CursorIcon, Event, Key, PointerButton, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
+    CursorIcon, Event, Key, PointerButton, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
 };
 
 use crate::app::BreachApp;
@@ -545,29 +545,77 @@ fn top_bar(app: &mut BreachApp, ui: &mut Ui, r: Rect, d: Domain) {
     }
 }
 
-const COLUMNS: [&[Group]; 3] = [
-    &[Group::Face, Group::DPad, Group::Shoulders],
-    &[Group::LeftStick, Group::RightStick],
-    &[Group::Touchpad, Group::System],
+/// A titled block of rows in the grid: one keymap group, or several merged.
+struct Section {
+    /// `None`: the first group's label.
+    label: Option<&'static str>,
+    groups: &'static [Group],
+}
+
+const fn one(g: &'static [Group]) -> Section {
+    Section {
+        label: None,
+        groups: g,
+    }
+}
+
+const KEYBOARD_COLUMNS: [&[Section]; 3] = [
+    &[
+        one(&[Group::Face]),
+        one(&[Group::DPad]),
+        one(&[Group::Shoulders]),
+    ],
+    &[one(&[Group::LeftStick]), one(&[Group::RightStick])],
+    &[one(&[Group::Touchpad]), one(&[Group::System])],
 ];
+
+/// On a pad only the stick presses can be rebound, so both sticks share a section
+/// and the shoulders move over to even out the columns.
+const PAD_COLUMNS: [&[Section]; 3] = [
+    &[one(&[Group::Face]), one(&[Group::DPad])],
+    &[
+        one(&[Group::Shoulders]),
+        Section {
+            label: Some("Sticks"),
+            groups: &[Group::LeftStick, Group::RightStick],
+        },
+    ],
+    &[one(&[Group::Touchpad]), one(&[Group::System])],
+];
+
+impl Section {
+    fn label(&self) -> &'static str {
+        self.label
+            .or_else(|| self.groups.first().map(|g| g.label()))
+            .unwrap_or("")
+    }
+}
 const ROW_H: f32 = 38.0;
 const HEAD_H: f32 = 34.0;
+
+/// The controls shown in a section. Stick directions and touchpad swipes have no
+/// pad source (the sticks pass through as-is), so they only appear for the keyboard.
+fn rows(sec: &Section, d: Domain) -> impl Iterator<Item = &'static keymap::Control> {
+    keymap::CONTROLS
+        .iter()
+        .filter(move |c| sec.groups.contains(&c.group) && (d == Domain::Keyboard || c.pad))
+}
 
 fn binding_grid(app: &mut BreachApp, ui: &mut Ui, grid: Rect, d: Domain) {
     let bindings = keymap::bindings(&app.config.global.keymap, d);
     let disabled = keymap::is_disabled(&app.config.global.keymap, d);
     let gap = 36.0;
     let col_w = (grid.width() - gap * 2.0) / 3.0;
-    let height = COLUMNS
+    let columns = match d {
+        Domain::Keyboard => &KEYBOARD_COLUMNS,
+        Domain::Pad => &PAD_COLUMNS,
+    };
+    let height = columns
         .iter()
         .map(|groups| {
             groups
                 .iter()
-                .map(|g| {
-                    HEAD_H
-                        + keymap::CONTROLS.iter().filter(|c| c.group == *g).count() as f32 * ROW_H
-                        + 14.0
-                })
+                .map(|sec| HEAD_H + rows(sec, d).count() as f32 * ROW_H + 14.0)
                 .sum::<f32>()
         })
         .fold(0.0, f32::max);
@@ -578,19 +626,19 @@ fn binding_grid(app: &mut BreachApp, ui: &mut Ui, grid: Rect, d: Domain) {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 let (area, _) = ui.allocate_exact_size(vec2(grid.width(), height), Sense::hover());
-                for (ci, groups) in COLUMNS.iter().enumerate() {
+                for (ci, sections) in columns.iter().enumerate() {
                     let x = area.min.x + ci as f32 * (col_w + gap);
                     let mut y = area.min.y;
-                    for group in *groups {
+                    for sec in *sections {
                         let p = ui.painter().clone();
-                        let cap = widgets::caps_label(&p, group.label());
+                        let cap = widgets::caps_label(&p, sec.label());
                         p.galley(
                             pos2(x, y + HEAD_H - cap.size().y - 8.0),
                             cap,
                             theme::TEXT_SUBTLE,
                         );
                         y += HEAD_H;
-                        for c in keymap::CONTROLS.iter().filter(|c| c.group == *group) {
+                        for c in rows(sec, d) {
                             let r = Rect::from_min_size(pos2(x, y), vec2(col_w, ROW_H));
                             p.hline(
                                 r.x_range(),
@@ -613,15 +661,7 @@ fn binding_grid(app: &mut BreachApp, ui: &mut Ui, grid: Rect, d: Domain) {
                                 pos2(r.max.x - 150.0, r.center().y - 14.0),
                                 pos2(r.max.x, r.center().y + 14.0),
                             );
-                            if d == Domain::Pad && !c.pad {
-                                p.text(
-                                    pos2(chip.max.x - 12.0, chip.center().y),
-                                    Align2::RIGHT_CENTER,
-                                    "Keyboard only",
-                                    theme::inter(12.0, Weight::Regular),
-                                    theme::TEXT_SUBTLE,
-                                );
-                            } else if let Some(a) =
+                            if let Some(a) =
                                 chip_ui(app, ui, chip, d, c.name, bindings.get(c.name), disabled)
                             {
                                 action = Some((c.name, a));
