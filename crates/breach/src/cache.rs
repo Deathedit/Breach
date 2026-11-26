@@ -2,7 +2,7 @@
 //! blurred backdrop (from `icon0.png`/`pic0.png`) and the trophy list, set icon
 //! and trophy icons (from `trophyNN.ucp`), already resized.
 //!
-//! Layout: `<data dir>/cache/<hash of game path>/` with `cover.png`, `backdrop.png`,
+//! Layout: `<data dir>/cache/<titleId>-<path hash>/` with `cover.png`, `backdrop.png`,
 //! `trophy-set.png`, `trophy-NNNN.png` and `meta.json`. `meta.json` is written
 //! last and holds a fingerprint (sizes and mtimes of the source files), so an
 //! entry is used only if it is complete and the game hasn't changed. Only the
@@ -89,14 +89,23 @@ impl Cache {
         }
     }
 
-    fn dir(&self, game_path: &Path) -> PathBuf {
-        let hash = Sha256::digest(game_path.as_os_str().as_encoded_bytes());
-        let hex: String = hash.iter().take(10).map(|b| format!("{b:02x}")).collect();
-        self.root.join(hex)
+    /// `<titleId>-<6 hex of the path hash>`, e.g. `PPSA01341-ba6398`. The title
+    /// id keeps it readable; the hash keeps two copies of one game (a folder
+    /// and a `.zar`, or two versions) from sharing an entry.
+    fn dir(&self, game: &Game) -> PathBuf {
+        let hash = Sha256::digest(game.path.as_os_str().as_encoded_bytes());
+        let hex: String = hash.iter().take(3).map(|b| format!("{b:02x}")).collect();
+        let id = &game.title_id;
+        let safe = !id.is_empty()
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+        let prefix = if safe { id.as_str() } else { "game" };
+        self.root.join(format!("{prefix}-{hex}"))
     }
 
     fn meta(&self, game: &Game) -> Option<Meta> {
-        let bytes = fs::read(self.dir(&game.path).join(META)).ok()?;
+        let bytes = fs::read(self.dir(game).join(META)).ok()?;
         let meta: Meta = serde_json::from_slice(&bytes).ok()?;
         let fp = fingerprint(game)?;
         (meta.version == VERSION && meta.path == game.path && meta.fingerprint == fp)
@@ -106,7 +115,7 @@ impl Cache {
     /// The cached art and trophy list, if the entry is complete and current.
     pub fn load(&self, game: &Game) -> Option<Entry> {
         let meta = self.meta(game)?;
-        let dir = self.dir(&game.path);
+        let dir = self.dir(game);
         Some(Entry {
             art: Rendered {
                 cover: read_png(&dir.join("cover.png")),
@@ -120,7 +129,7 @@ impl Cache {
     pub fn load_icons(&self, game: &Game) -> Option<Icons> {
         let meta = self.meta(game)?;
         meta.trophies.as_ref()?;
-        let dir = self.dir(&game.path);
+        let dir = self.dir(game);
         let set = meta
             .has_set_icon
             .then(|| read_png(&dir.join("trophy-set.png")))
@@ -139,7 +148,7 @@ impl Cache {
         let Some(fp) = fingerprint(game) else {
             return Ok(());
         };
-        let dir = self.dir(&game.path);
+        let dir = self.dir(game);
         if dir.exists() {
             fs::remove_dir_all(&dir)?;
         }
@@ -177,7 +186,7 @@ impl Cache {
 
     /// Remove entries for games that are no longer in the library.
     pub fn prune(&self, games: &[Game]) {
-        let keep: Vec<PathBuf> = games.iter().map(|g| self.dir(&g.path)).collect();
+        let keep: Vec<PathBuf> = games.iter().map(|g| self.dir(g)).collect();
         let Ok(rd) = fs::read_dir(&self.root) else {
             return;
         };
