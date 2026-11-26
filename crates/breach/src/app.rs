@@ -100,6 +100,8 @@ pub struct BreachApp {
 
     pub runtime: RuntimeState,
     pub unsupported_flags: Vec<String>,
+    /// Vulkan GPUs in `--gpu` order; `None` until listed, `Some(Err)` if Vulkan failed.
+    pub gpus: Option<Result<Vec<breach_core::gpu::Gpu>, String>>,
     /// Newest release tag, once checked.
     pub latest_tag: Option<String>,
     pub checking_update: bool,
@@ -185,6 +187,7 @@ impl BreachApp {
             compat: CompatDb::default(),
             runtime: RuntimeState::Detecting,
             unsupported_flags: Vec::new(),
+            gpus: None,
             latest_tag: None,
             checking_update: false,
             update_checked: false,
@@ -202,6 +205,11 @@ impl BreachApp {
         app.detect_runtime();
         app.load_compat();
         app.rescan();
+        app.jobs.spawn("gpu-list", |r| {
+            r.send(Msg::Gpus(
+                breach_core::gpu::list().map_err(|e| e.to_string()),
+            ));
+        });
         app
     }
 
@@ -540,6 +548,19 @@ impl BreachApp {
                 {
                     self.check_update();
                 }
+            }
+            Msg::Gpus(res) => {
+                match &res {
+                    Ok(list) => tracing::info!(
+                        "Vulkan GPUs: {}",
+                        list.iter()
+                            .map(|g| format!("{} {}", g.index, g.name))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                    Err(e) => tracing::warn!("listing GPUs: {e}"),
+                }
+                self.gpus = Some(res);
             }
             Msg::LatestRelease(res) => {
                 self.checking_update = false;

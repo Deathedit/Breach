@@ -9,6 +9,7 @@
 
 pub mod compat;
 pub mod config;
+pub mod gpu;
 pub mod keymap;
 pub mod launch;
 pub mod library;

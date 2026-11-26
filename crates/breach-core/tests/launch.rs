@@ -415,3 +415,16 @@ fn spawn_in_uses_the_given_working_dir() {
     let want = work.canonicalize().unwrap();
     assert_eq!(line, LogLine::Stdout(want.display().to_string()));
 }
+
+/// Needs a Vulkan driver: `cargo test -- --ignored real_gpu_list`.
+#[test]
+#[ignore]
+fn real_gpu_list() {
+    let gpus = breach_core::gpu::list().unwrap();
+    assert!(!gpus.is_empty());
+    for (i, g) in gpus.iter().enumerate() {
+        assert_eq!(g.index as usize, i);
+        assert!(!g.name.is_empty());
+        println!("{} {} ({})", g.index, g.name, g.kind.label());
+    }
+}

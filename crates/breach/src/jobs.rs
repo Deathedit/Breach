@@ -32,6 +32,8 @@ pub enum Msg {
         fresh: bool,
     },
     UnsupportedFlags(Vec<String>),
+    /// Vulkan GPUs, for the Settings GPU picker.
+    Gpus(Result<Vec<breach_core::gpu::Gpu>, String>),
     /// Tag of the newest KytyPS5 release.
     LatestRelease(Result<String, String>),
     FolderPicked(Option<PathBuf>),

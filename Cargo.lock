@@ -531,6 +531,7 @@ dependencies = [
 name = "breach-core"
 version = "0.1.0"
 dependencies = [
+ "ash",
  "crossbeam-channel",
  "directories",
  "flate2",

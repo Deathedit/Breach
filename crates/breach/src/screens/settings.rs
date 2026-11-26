@@ -173,6 +173,8 @@ enum Ctl {
         folder: bool,
     },
     Lightbar,
+    /// Picker over the detected Vulkan devices.
+    Gpu,
 }
 
 struct Row {
@@ -381,17 +383,7 @@ fn rows(page: usize) -> Vec<Row> {
                     show: |s| format!("{} Hz", s.vblank_frequency),
                 },
             ),
-            row(
-                "GPU",
-                &["gpu"],
-                Ctl::Choice {
-                    options: &["Auto", "Device 0", "Device 1", "Device 2", "Device 3"],
-                    get: |s| Some(s.gpu.map_or(0, |g| g as usize + 1)).filter(|i| *i < 5),
-                    set: |s, i| s.gpu = (i > 0).then(|| (i - 1) as u32),
-                    show: |s| s.gpu.map_or("Auto".into(), |g| format!("Device {g}")),
-                },
-            )
-            .desc("Vulkan physical device index"),
+            row("GPU", &["gpu"], Ctl::Gpu).desc("Vulkan device the emulator renders on"),
             toggle!("Readback", readback_linear_images).desc("Read back writable linear images"),
             toggle!("Tiled readback", readback_tiled_images),
             toggle!("Storage readback", readback_storage_images),
@@ -1082,6 +1074,7 @@ fn control_width(ctl: &Ctl) -> f32 {
         Ctl::Text { .. } => 200.0,
         Ctl::Path { .. } => 260.0,
         Ctl::Lightbar => 230.0,
+        Ctl::Gpu => 260.0,
     }
 }
 
@@ -1205,6 +1198,7 @@ fn control(app: &mut BreachApp, ui: &mut Ui, cr: Rect, r: &Row) {
             }
         }
         Ctl::Lightbar => lightbar(app, ui, cr),
+        Ctl::Gpu => gpu_picker(app, ui, cr),
     }
 }
 
@@ -1398,6 +1392,59 @@ fn lightbar(app: &mut BreachApp, ui: &mut Ui, cr: Rect) {
             picked.g(),
             picked.b()
         ));
+    }
+}
+
+/// "Auto" plus each Vulkan device by name, in `--gpu` order.
+fn gpu_picker(app: &mut BreachApp, ui: &mut Ui, cr: Rect) {
+    let cy = cr.center().y;
+    let gpus: Vec<breach_core::gpu::Gpu> = match &app.gpus {
+        Some(Ok(list)) => list.clone(),
+        _ => Vec::new(),
+    };
+    let current = app.editor.draft.gpu;
+    let label = match current {
+        None => "Auto".to_owned(),
+        Some(i) => gpus
+            .iter()
+            .find(|g| g.index == i)
+            .map_or_else(|| format!("Device {i} (not found)"), |g| g.name.clone()),
+    };
+    let pr = Rect::from_min_max(pos2(cr.min.x, cy - 20.0), pos2(cr.max.x, cy + 20.0));
+    let resp = select_pill(ui, pr, &label, "GPU");
+    let mut picked: Option<Option<u32>> = None;
+    let status = match &app.gpus {
+        None => Some("Detecting GPUs…".to_owned()),
+        Some(Err(e)) => Some(format!("Couldn't list GPUs: {e}")),
+        Some(Ok(l)) if l.is_empty() => Some("No Vulkan GPUs found".to_owned()),
+        Some(Ok(_)) => None,
+    };
+    egui::Popup::from_toggle_button_response(&resp)
+        .frame(popup_frame())
+        .width(340.0)
+        .align(egui::RectAlign::BOTTOM_END)
+        .show(|ui| {
+            if menu_item(
+                ui,
+                "Auto",
+                Some("Let the emulator choose"),
+                current.is_none(),
+            ) {
+                picked = Some(None);
+            }
+            for g in &gpus {
+                let sub = format!("{} · --gpu {}", g.kind.label(), g.index);
+                if menu_item(ui, &g.name, Some(&sub), current == Some(g.index)) {
+                    picked = Some(Some(g.index));
+                }
+            }
+            if let Some(s) = &status {
+                menu_item(ui, s, None, false);
+            }
+        });
+    if let Some(v) = picked {
+        app.editor.draft.gpu = v;
+        egui::Popup::close_id(ui.ctx(), egui::Popup::default_response_id(&resp));
     }
 }
 
