@@ -527,3 +527,27 @@ fn migrates_user_data_out_of_a_runtime_dir() {
             .is_empty()
     );
 }
+
+#[test]
+fn installed_tags_newest_first_orders_by_install_time() {
+    let root = tempfile::tempdir().unwrap();
+    let rt = root.path().join("runtime");
+    // Installed out of tag order: the "newer" date tag goes in first.
+    for tag in [
+        "KytyPS5-2026-02-02-bbbbbbb",
+        "KytyPS5-2026-01-01-aaaaaaa",
+        "KytyPS5-2026-01-01-ccccccc",
+    ] {
+        std::fs::create_dir_all(rt.join(tag)).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    std::fs::create_dir_all(rt.join(".download")).unwrap();
+    assert_eq!(
+        runtime::installed_tags_newest_first(root.path()),
+        vec![
+            "KytyPS5-2026-01-01-ccccccc",
+            "KytyPS5-2026-01-01-aaaaaaa",
+            "KytyPS5-2026-02-02-bbbbbbb",
+        ]
+    );
+}

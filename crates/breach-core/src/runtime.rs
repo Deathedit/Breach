@@ -609,6 +609,24 @@ pub fn installed_tags(root: &Path) -> Vec<String> {
     tags
 }
 
+/// [`installed_tags`], newest install first: by folder creation time, or
+/// modification time where the filesystem doesn't record creation. Ties (and
+/// folders whose times can't be read) fall back to the tag, newest first.
+pub fn installed_tags_newest_first(root: &Path) -> Vec<String> {
+    let dir = runtime_dir(root);
+    let mut tags: Vec<(Option<std::time::SystemTime>, String)> = installed_tags(root)
+        .into_iter()
+        .map(|tag| {
+            let time = fs::metadata(dir.join(&tag))
+                .ok()
+                .and_then(|m| m.created().or_else(|_| m.modified()).ok());
+            (time, tag)
+        })
+        .collect();
+    tags.sort_by(|a, b| b.cmp(a));
+    tags.into_iter().map(|(_, tag)| tag).collect()
+}
+
 /// Make `tag` (already installed) the active runtime, e.g. to roll back.
 pub fn set_current(root: &Path, tag: &str) -> Result<(), RuntimeError> {
     check_tag(tag)?;

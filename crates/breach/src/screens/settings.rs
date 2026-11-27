@@ -1952,7 +1952,7 @@ fn about(app: &mut BreachApp, ui: &mut Ui, content: Rect) {
     let Some(root) = app.data_dir.clone() else {
         return;
     };
-    let tags = breach_core::runtime::installed_tags(&root);
+    let tags = breach_core::runtime::installed_tags_newest_first(&root);
     if tags.len() < 2 {
         return;
     }
@@ -1962,7 +1962,7 @@ fn about(app: &mut BreachApp, ui: &mut Ui, content: Rect) {
     y += 24.0;
     let current = app.installed().map(|i| i.tag.clone());
     let mut switch_to = None;
-    for tag in tags.iter().rev() {
+    for tag in &tags {
         let r = Rect::from_min_size(
             pos2(content.min.x, y),
             vec2(content.width().min(640.0), 48.0),
