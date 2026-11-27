@@ -56,6 +56,7 @@ impl DevShot {
         if let Some(page) = std::env::var("BREACH_SETTINGS_PAGE")
             .ok()
             .and_then(|s| s.parse().ok())
+            .and_then(crate::screens::settings::Page::from_index)
         {
             app.settings_page = page;
         }

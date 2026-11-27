@@ -89,7 +89,7 @@ pub struct BreachApp {
     pub screen: Screen,
     pub view: LibraryView,
     pub search: String,
-    pub settings_page: usize,
+    pub settings_page: crate::screens::settings::Page,
     /// The Settings screen's working copy.
     pub editor: crate::screens::settings::Editor,
 
@@ -182,7 +182,7 @@ impl BreachApp {
             screen: Screen::Library,
             view,
             search: String::new(),
-            settings_page: crate::screens::settings::GAME_FOLDERS_PAGE,
+            settings_page: crate::screens::settings::Page::GameFolders,
             editor,
             games: Vec::new(),
             scanning: false,
@@ -848,7 +848,7 @@ impl BreachApp {
             .clicked()
         {
             self.screen = Screen::Settings;
-            crate::screens::settings::open_global(self, 0);
+            crate::screens::settings::open_global(self, crate::screens::settings::Page::Profile);
         }
         r
     }

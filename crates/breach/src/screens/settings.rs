@@ -17,29 +17,98 @@ use crate::jobs::Msg;
 use crate::theme::{self, Weight};
 use crate::widgets::{self, Icon, Pill, PillKind};
 
-pub const GAME_FOLDERS_PAGE: usize = 7;
-const ABOUT_PAGE: usize = 10;
-const ROW_H: f32 = 64.0;
+/// Row height. Rows stack one per line; a page holds at most [`MAX_ROWS`] so it
+/// fits the default 1440×900 window without scrolling (the card's content area
+/// is 559 px tall there).
+const ROW_H: f32 = 56.0;
+#[cfg(test)]
+const MAX_ROWS: usize = 9;
 
-const PAGES: [(&str, &str); 11] = [
-    ("User profile", "Who the console thinks is playing"),
-    (
-        "Graphics & display",
-        "Resolution, presentation and GPU features",
-    ),
-    (
-        "PS5 Pro & window",
-        "Pro hardware mode, upscaling and the game window",
-    ),
-    ("Audio", "Input and output devices"),
-    ("Controller", "DualSense lightbar, vibration and speaker"),
-    ("Compatibility", "Workarounds for specific hardware"),
-    ("Notifications", "Trophy pop-ups while you play"),
-    ("Game folders", "Where the launcher looks for games"),
-    ("Network", "Online access for games"),
-    ("Debug", "Logging and troubleshooting tools"),
-    ("About", ""),
-];
+/// The Settings pages, in menu order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Page {
+    Profile,
+    Graphics,
+    Rendering,
+    Pro,
+    Audio,
+    Controller,
+    Notifications,
+    Network,
+    Compatibility,
+    Debug,
+    Logging,
+    GameFolders,
+    Launcher,
+    About,
+}
+
+impl Page {
+    pub const ALL: [Page; 14] = [
+        Page::Profile,
+        Page::Graphics,
+        Page::Rendering,
+        Page::Pro,
+        Page::Audio,
+        Page::Controller,
+        Page::Notifications,
+        Page::Network,
+        Page::Compatibility,
+        Page::Debug,
+        Page::Logging,
+        Page::GameFolders,
+        Page::Launcher,
+        Page::About,
+    ];
+
+    fn title(self) -> &'static str {
+        match self {
+            Page::Profile => "User profile",
+            Page::Graphics => "Graphics & display",
+            Page::Rendering => "Rendering",
+            Page::Pro => "PS5 Pro & window",
+            Page::Audio => "Audio",
+            Page::Controller => "Controller",
+            Page::Notifications => "Notifications",
+            Page::Network => "Network",
+            Page::Compatibility => "Compatibility",
+            Page::Debug => "Debug",
+            Page::Logging => "Logging",
+            Page::GameFolders => "Game folders",
+            Page::Launcher => "Launcher",
+            Page::About => "About",
+        }
+    }
+
+    fn blurb(self) -> &'static str {
+        match self {
+            Page::Profile => "Who the console thinks is playing",
+            Page::Graphics => "Resolution, presentation and shaders",
+            Page::Rendering => "GPU features and readbacks",
+            Page::Pro => "Pro hardware mode, upscaling and the game window",
+            Page::Audio => "Input and output devices",
+            Page::Controller => "DualSense lightbar, vibration and speaker",
+            Page::Notifications => "Trophy pop-ups while you play",
+            Page::Network => "Online access for games",
+            Page::Compatibility => "Workarounds for specific hardware",
+            Page::Debug => "Validation, capture and troubleshooting tools",
+            Page::Logging => "Where shader and printf output goes",
+            Page::GameFolders => "Where the launcher looks for games",
+            Page::Launcher => "How Breach starts games and checks for updates",
+            Page::About => "",
+        }
+    }
+
+    /// Breach's own settings rather than the emulator's: global only, no Save bar.
+    fn launcher_only(self) -> bool {
+        matches!(self, Page::GameFolders | Page::Launcher | Page::About)
+    }
+
+    /// `BREACH_SETTINGS_PAGE=<n>` (devshot): the page at menu position `n`.
+    pub fn from_index(n: usize) -> Option<Page> {
+        Page::ALL.get(n).copied()
+    }
+}
 
 // Editor state ----------------------------------------------------------------
 
@@ -301,9 +370,9 @@ fn no_show(_: &Settings) -> String {
     String::new()
 }
 
-fn rows(page: usize) -> Vec<Row> {
+fn rows(page: Page) -> Vec<Row> {
     match page {
-        0 => vec![
+        Page::Profile => vec![
             row(
                 "User name",
                 &["user_name"],
@@ -341,7 +410,7 @@ fn rows(page: usize) -> Vec<Row> {
                 },
             ),
         ],
-        1 => vec![
+        Page::Graphics => vec![
             row(
                 "Screen resolution",
                 &["screen_width", "screen_height"],
@@ -384,18 +453,20 @@ fn rows(page: usize) -> Vec<Row> {
                 },
             ),
             row("GPU", &["gpu"], Ctl::Gpu).desc("Vulkan device the emulator renders on"),
+            toggle!("HDR display support", hdr),
+            toggle!("Cache shaders", shader_cache).desc("Keep compiled shaders between boots"),
+            toggle!("Relaxed shader float math", relaxed_shader_float)
+                .desc("Faster, can be inaccurate"),
+        ],
+        Page::Rendering => vec![
             toggle!("Readback", readback_linear_images).desc("Read back writable linear images"),
             toggle!("Tiled readback", readback_tiled_images),
             toggle!("Storage readback", readback_storage_images),
             toggle!("Tessellation support", tessellation).exp(),
             toggle!("Occlusion queries", occlusion_queries),
-            toggle!("HDR display support", hdr),
-            toggle!("Cache shaders", shader_cache).desc("Keep compiled shaders between boots"),
-            toggle!("Relaxed shader float math", relaxed_shader_float)
-                .desc("Faster, can be inaccurate"),
             toggle!("Native ray tracing", native_rt).exp(),
         ],
-        2 => vec![
+        Page::Pro => vec![
             toggle!("PS5 Pro mode", pro_mode)
                 .exp()
                 .desc("For supported titles"),
@@ -438,7 +509,7 @@ fn rows(page: usize) -> Vec<Row> {
             toggle!("Show performance panel", perf_overlay).desc("Toggle in game with F2"),
             toggle!("Skip boot logos", skip_notice_screen).desc("In supported games"),
         ],
-        3 => vec![
+        Page::Audio => vec![
             row(
                 "Microphone",
                 &["mic"],
@@ -469,7 +540,7 @@ fn rows(page: usize) -> Vec<Row> {
             ),
             toggle!("3D audio", audio_3d),
         ],
-        4 => vec![
+        Page::Controller => vec![
             row("DualSense lightbar", &["controller_color"], Ctl::Lightbar),
             row(
                 "Vibration intensity",
@@ -511,7 +582,7 @@ fn rows(page: usize) -> Vec<Row> {
             )
             .desc("Cycle in game with F8"),
         ],
-        5 => vec![
+        Page::Compatibility => vec![
             toggle!("AMD CPU patches", amd_cpu)
                 .exp()
                 .desc("Apply AMD CPU instruction patches"),
@@ -519,7 +590,7 @@ fn rows(page: usize) -> Vec<Row> {
                 .exp()
                 .desc("Run the guest clock at the PS5's 1.6 GHz"),
         ],
-        6 => vec![
+        Page::Notifications => vec![
             toggle!("Trophy notifications", trophy_notifications)
                 .desc("Toasts and sound on unlock"),
             row(
@@ -534,12 +605,12 @@ fn rows(page: usize) -> Vec<Row> {
             )
             .when(|s| s.trophy_notifications),
         ],
-        8 => vec![
+        Page::Network => vec![
             toggle!("Enable network connection", network_connected)
                 .desc("Use the host's local network"),
             toggle!("Emulate PSN", emulate_psn).desc("Simulate PSN sign-in for compatibility"),
         ],
-        9 => vec![
+        Page::Debug => vec![
             toggle!("Vulkan validation", vulkan_validation),
             toggle!("Shader validation", shader_validation),
             toggle!("RenderDoc capture", renderdoc).desc("Capture with F1"),
@@ -554,6 +625,21 @@ fn rows(page: usize) -> Vec<Row> {
                 },
             )
             .when(|s| s.command_buffer_dump),
+            toggle!("Sync raw image reads", sync_raw_image_buffers)
+                .desc("Fixes some rendering bugs; slower"),
+            row(
+                "Submit GPU work every N draws",
+                &["flush_draws"],
+                Ctl::Choice {
+                    options: &FLUSH_LABELS,
+                    get: |s| FLUSH.iter().position(|v| *v == s.flush_draws),
+                    set: |s, i| s.flush_draws = FLUSH[i],
+                    show: |s| s.flush_draws.to_string(),
+                },
+            )
+            .desc("Game-specific; best set per game"),
+        ],
+        Page::Logging => vec![
             row(
                 "Shader logging",
                 &["shader_log_direction"],
@@ -592,21 +678,8 @@ fn rows(page: usize) -> Vec<Row> {
                 },
             )
             .when(|s| s.printf_direction == LogDirection::File),
-            toggle!("Sync raw image reads", sync_raw_image_buffers)
-                .desc("Fixes some rendering bugs; slower"),
-            row(
-                "Submit GPU work every N draws",
-                &["flush_draws"],
-                Ctl::Choice {
-                    options: &FLUSH_LABELS,
-                    get: |s| FLUSH.iter().position(|v| *v == s.flush_draws),
-                    set: |s, i| s.flush_draws = FLUSH[i],
-                    show: |s| s.flush_draws.to_string(),
-                },
-            )
-            .desc("Game-specific; best set per game"),
         ],
-        _ => Vec::new(),
+        Page::GameFolders | Page::Launcher | Page::About => Vec::new(),
     }
 }
 
@@ -643,12 +716,13 @@ pub fn show(app: &mut BreachApp, ui: &mut Ui, area: Rect) {
     widgets::card(&p, card, theme::CARD_RADIUS);
     let page = app.settings_page;
     let per_game = matches!(app.editor.scope, Scope::Game(..));
-    let (title, blurb) = match page {
-        ABOUT_PAGE => ("About".to_owned(), about_line(app)),
-        _ => (PAGES[page].0.to_owned(), PAGES[page].1.to_owned()),
+    let title = page.title().to_owned();
+    let blurb = match page {
+        Page::About => about_line(app),
+        _ => page.blurb().to_owned(),
     };
     let blurb = match &app.editor.scope {
-        Scope::Game(_, name) if page != GAME_FOLDERS_PAGE && page != ABOUT_PAGE => {
+        Scope::Game(_, name) if !page.launcher_only() => {
             format!("{blurb} · overrides for {name}")
         }
         _ => blurb,
@@ -680,15 +754,16 @@ pub fn show(app: &mut BreachApp, ui: &mut Ui, area: Rect) {
         Stroke::new(1.0, theme::white_a(6)),
     );
 
-    let editable = page != GAME_FOLDERS_PAGE && page != ABOUT_PAGE;
+    let editable = !page.launcher_only();
     let footer_h = if editable { 76.0 } else { 0.0 };
     let content = Rect::from_min_max(
         pos2(card.min.x + 32.0, head_bottom + 8.0),
         pos2(card.max.x - 32.0, card.max.y - 24.0 - footer_h),
     );
     match page {
-        GAME_FOLDERS_PAGE => game_folders(app, ui, content),
-        ABOUT_PAGE => about(app, ui, content),
+        Page::GameFolders => game_folders(app, ui, content),
+        Page::Launcher => launcher(app, ui, content),
+        Page::About => about(app, ui, content),
         _ => editor_rows(app, ui, content, page, per_game),
     }
     if editable {
@@ -711,18 +786,18 @@ fn page_nav(app: &mut BreachApp, ui: &mut Ui, nav: Rect) {
     p.galley(pos2(nav.min.x + 16.0, nav.min.y), h.clone(), theme::TEXT);
     let mut y = nav.min.y + h.size().y + 16.0;
     let per_game = matches!(app.editor.scope, Scope::Game(..));
-    for (i, (title, _)) in PAGES.iter().enumerate() {
+    for page in Page::ALL {
+        let title = page.title();
         let r = Rect::from_min_size(pos2(nav.min.x, y), vec2(nav.width(), 42.0));
         // Launcher-only pages don't apply per game.
-        let launcher_only = i == GAME_FOLDERS_PAGE || i == ABOUT_PAGE;
-        let enabled = !(per_game && launcher_only);
+        let enabled = !(per_game && page.launcher_only());
         let sense = if enabled {
             Sense::click()
         } else {
             Sense::hover()
         };
         let resp = ui.interact(r, widgets::id_at("settings-page", r), sense);
-        let on = i == app.settings_page;
+        let on = page == app.settings_page;
         if on {
             p.rect_filled(r, theme::PILL, theme::with_alpha(theme::ACCENT, 0.12));
             p.circle_filled(pos2(r.min.x + 19.0, r.center().y), 3.0, theme::ACCENT);
@@ -751,7 +826,7 @@ fn page_nav(app: &mut BreachApp, ui: &mut Ui, nav: Rect) {
             g,
             color,
         );
-        let label = (*title).to_owned();
+        let label = title.to_owned();
         resp.widget_info(move || {
             egui::WidgetInfo::selected(egui::accesskit::Role::Tab, enabled, on, label.clone())
         });
@@ -761,7 +836,7 @@ fn page_nav(app: &mut BreachApp, ui: &mut Ui, nav: Rect) {
             resp.on_hover_text("Launcher setting; switch to Global")
         };
         if resp.clicked() {
-            app.settings_page = i;
+            app.settings_page = page;
         }
         y += 44.0;
     }
@@ -850,10 +925,8 @@ fn switch_scope(app: &mut BreachApp, scope: Scope) {
         app.toast("Unsaved changes were discarded");
     }
     app.editor.set_scope(&app.config, scope);
-    if matches!(app.editor.scope, Scope::Game(..))
-        && (app.settings_page == GAME_FOLDERS_PAGE || app.settings_page == ABOUT_PAGE)
-    {
-        app.settings_page = 1;
+    if matches!(app.editor.scope, Scope::Game(..)) && app.settings_page.launcher_only() {
+        app.settings_page = Page::Graphics;
     }
 }
 
@@ -863,7 +936,7 @@ pub fn open_for_game(app: &mut BreachApp, game: &Game) {
 }
 
 /// Open the editor on `[global]` at `page` (e.g. the profile chip).
-pub fn open_global(app: &mut BreachApp, page: usize) {
+pub fn open_global(app: &mut BreachApp, page: Page) {
     switch_scope(app, Scope::Global);
     app.settings_page = page;
 }
@@ -925,32 +998,29 @@ pub(crate) fn menu_item(ui: &mut Ui, label: &str, sub: Option<&str>, selected: b
     resp.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 
-fn editor_rows(app: &mut BreachApp, ui: &mut Ui, content: Rect, page: usize, per_game: bool) {
+fn editor_rows(app: &mut BreachApp, ui: &mut Ui, content: Rect, page: Page, per_game: bool) {
     let rows: Vec<Row> = rows(page)
         .into_iter()
         .filter(|r| (r.visible)(&app.editor.draft))
         .collect();
     let global_t = per_game.then(|| table(&app.config.global));
     let draft_t = per_game.then(|| table(&app.editor.draft));
-    let col_w = (content.width() - 40.0) / 2.0;
     let mut reset_row: Option<&'static [&'static str]> = None;
     ui.scope_builder(egui::UiBuilder::new().max_rect(content), |ui| {
         egui::ScrollArea::vertical()
             .id_salt(("settings-rows", page))
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                let n_lines = rows.len().div_ceil(2);
+                // Pages are sized to fit; the scroll area only matters in
+                // windows smaller than the default.
                 let (area, _) = ui.allocate_exact_size(
-                    vec2(content.width(), n_lines as f32 * ROW_H),
+                    vec2(content.width(), rows.len() as f32 * ROW_H),
                     Sense::hover(),
                 );
                 for (i, r) in rows.iter().enumerate() {
                     let rect = Rect::from_min_size(
-                        pos2(
-                            area.min.x + (i % 2) as f32 * (col_w + 40.0),
-                            area.min.y + (i / 2) as f32 * ROW_H,
-                        ),
-                        vec2(col_w, ROW_H),
+                        pos2(area.min.x, area.min.y + i as f32 * ROW_H),
+                        vec2(content.width(), ROW_H),
                     );
                     let overridden = match (&global_t, &draft_t) {
                         (Some(g), Some(d)) => r.keys.iter().any(|k| g.get(*k) != d.get(*k)),
@@ -1457,7 +1527,7 @@ fn parse_hex(s: &str) -> Option<Color32> {
     Some(Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8))
 }
 
-fn footer(app: &mut BreachApp, ui: &mut Ui, bar: Rect, page: usize) {
+fn footer(app: &mut BreachApp, ui: &mut Ui, bar: Rect, page: Page) {
     let p = ui.painter().clone();
     p.hline(
         bar.x_range(),
@@ -1653,9 +1723,9 @@ fn about_line(app: &BreachApp) -> String {
     }
 }
 
-fn about(app: &mut BreachApp, ui: &mut Ui, content: Rect) {
+/// Breach's own launch behaviour: update check, the log drawer, the wrapper.
+fn launcher(app: &mut BreachApp, ui: &mut Ui, content: Rect) {
     let p = ui.painter().clone();
-    let col_w = (content.width() - 40.0) / 2.0;
     let mut changed = false;
     for (i, (label, value)) in [
         (
@@ -1671,8 +1741,8 @@ fn about(app: &mut BreachApp, ui: &mut Ui, content: Rect) {
     .enumerate()
     {
         let r = Rect::from_min_size(
-            pos2(content.min.x + i as f32 * (col_w + 40.0), content.min.y),
-            vec2(col_w, ROW_H),
+            pos2(content.min.x, content.min.y + i as f32 * ROW_H),
+            vec2(content.width(), ROW_H),
         );
         let g = widgets::text(
             &p,
@@ -1696,7 +1766,7 @@ fn about(app: &mut BreachApp, ui: &mut Ui, content: Rect) {
 
     // Launch wrapper (NixOS: steam-run).
     let r = Rect::from_min_size(
-        pos2(content.min.x, content.min.y + ROW_H),
+        pos2(content.min.x, content.min.y + 2.0 * ROW_H),
         vec2(content.width(), ROW_H + 8.0),
     );
     let g = widgets::text(
@@ -1768,8 +1838,11 @@ fn about(app: &mut BreachApp, ui: &mut Ui, content: Rect) {
         ));
         app.save_config();
     }
+}
 
-    let mut y = r.max.y + 24.0;
+fn about(app: &mut BreachApp, ui: &mut Ui, content: Rect) {
+    let p = ui.painter().clone();
+    let mut y = content.min.y + 8.0;
     let mut info: Vec<(String, String)> = Vec::new();
     if let Some(i) = app.installed() {
         info.push(("Runtime".into(), i.tag.clone()));
@@ -1941,13 +2014,23 @@ fn about(app: &mut BreachApp, ui: &mut Ui, content: Rect) {
 mod tests {
     use super::*;
 
+    /// Every page fits the default window without scrolling, even with all of
+    /// its conditional rows showing.
+    #[test]
+    fn pages_fit_without_scrolling() {
+        for page in Page::ALL {
+            let n = rows(page).len();
+            assert!(n <= MAX_ROWS, "{page:?} has {n} rows (max {MAX_ROWS})");
+        }
+    }
+
     #[test]
     fn row_keys_are_settings_fields() {
         let fields = breach_core::config::settings_fields();
-        for page in 0..PAGES.len() {
+        for page in Page::ALL {
             for r in rows(page) {
                 for k in r.keys {
-                    assert!(fields.contains(k), "page {page}: unknown key {k}");
+                    assert!(fields.contains(k), "{page:?}: unknown key {k}");
                 }
             }
         }
@@ -1973,7 +2056,7 @@ mod tests {
 
     #[test]
     fn every_choice_round_trips() {
-        for page in 0..PAGES.len() {
+        for page in Page::ALL {
             for r in rows(page) {
                 if let Ctl::Choice {
                     options, get, set, ..
